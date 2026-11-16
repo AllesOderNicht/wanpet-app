@@ -3,7 +3,6 @@ extends Node2D
 
 signal door_requested(target: Dictionary)
 signal hint_changed(message: String)
-signal reading_requested
 
 const PET_SCENE = preload("res://scenes/pet.tscn")
 var definition: Dictionary
@@ -55,8 +54,6 @@ func configure(data: Dictionary, pet_pack: Dictionary, spawn: Variant = null) ->
 	pet.position = GameData.point(data.spawn) if spawn == null else spawn
 	world.add_child(pet)
 	var room_pet := pet_pack.duplicate(true)
-	if data.has("reading_pose"):
-		room_pet.clips.read = data.reading_pose.duplicate(true)
 	pet.configure(room_pet, self)
 	pet.door_reached.connect(func(target): door_requested.emit(target))
 	pet.activity_changed.connect(func(activity):
@@ -223,16 +220,14 @@ func interact_at(local_point: Vector2) -> void:
 		hint_changed.emit("小伙伴正在旅行，回来后再陪它玩吧")
 		return
 	if life:
-		if pet.state == "read" and definition.has("reading_pose") and pet.hit_rect().has_point(local_point - pet.position):
+		if pet.state == "read" and pet.pack.clips.has("read") and pet.hit_rect().has_point(local_point - pet.position):
 			life.touch()
 			return
 		var reading_hotspot: Array = definition.get("reading_hotspot", [])
 		if not reading_hotspot.is_empty() and Rect2(reading_hotspot[0], reading_hotspot[1], reading_hotspot[2], reading_hotspot[3]).has_point(local_point):
-			reading_requested.emit()
 			hint_changed.emit("邀请它来桌边坐坐，翻一翻小书")
 			return
 		if pet.hit_rect().has_point(local_point - pet.position): life.touch()
-		elif Geometry2D.is_point_in_polygon(local_point, GameData.polygon(definition.walkable)): life.invite(local_point)
 		return
 	if pet.hit_rect().has_point(local_point - pet.position):
 		pet.stroke()

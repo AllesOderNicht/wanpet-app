@@ -6,6 +6,7 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 
 const root=fileURLToPath(new URL('../',import.meta.url));
+execFileSync(process.execPath, ['apps/mobile/scripts/sync-launch-poster.mjs', '--check'], {cwd:root});
 const read=p=>readFileSync(path.join(root,p),'utf8');
 const tracked=new Set(execFileSync('git',['ls-files','-z'],{cwd:root,encoding:'utf8'}).split('\0').filter(Boolean));
 const files=JSON.parse(read('assets/runtime-files.json')).files;
@@ -35,8 +36,9 @@ for(const file of tracked){
    assert(godot.has('assets/godot/'+relative),`Untracked Godot reference in ${file}: ${relative}`);
   }
  }
- if(file.startsWith('apps/')&&/\.(tsx?|css|html|mjs)$/.test(file)){
-  for(const [,reference] of read(file).matchAll(/["']([^"']*assets\/[^"']+)["']/g)){
+ // Test fixtures can contain synthetic URLs that do not resolve to local assets.
+ if(file.startsWith('apps/')&&!file.includes('/__tests__/')&&/\.(tsx?|css|html|mjs)$/.test(file)){
+  for(const [,reference] of read(file).matchAll(/["']((?:[^"']*\/)?assets\/[^"']+)["']/g)){
    const relative=reference.split('?')[0];
    const target=relative.startsWith('.')?path.resolve(root,path.dirname(file),relative):path.resolve(root,relative);
    if(/\.(png|jpe?g|webp|gif|ttf|woff2?|otf)$/.test(target))assert(allowed.has(path.relative(root,target)),`Untracked art reference in ${file}: ${reference}`);

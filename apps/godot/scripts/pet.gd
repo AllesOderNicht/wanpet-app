@@ -16,6 +16,7 @@ var automatic := true
 var reduced_motion := false
 var available := true
 var external_hold := false
+var direct_presentation := false
 var navigation_ready := false
 var activity_time := 0.0
 var idle_remaining := 6.0
@@ -121,7 +122,7 @@ func _leave_seat() -> void:
 func _play_pose(outgoing_position := Vector2.ZERO) -> void:
 	var clip = ("walk_" if state == "walk" else "idle_") + facing if state in ["walk", "idle"] else (("rest" if pack.clips.has("rest") else "sleep") if state == "rest" else state)
 	if sprite.animation != clip:
-		if pack.get("transition_mode") == "crossfade" and not reduced_motion and sprite.sprite_frames.has_animation(sprite.animation):
+		if pack.get("transition_mode") == "crossfade" and not direct_presentation and not reduced_motion and sprite.sprite_frames.has_animation(sprite.animation):
 			var old_walking := String(sprite.animation).begins_with("walk_")
 			var new_walking := String(clip).begins_with("walk_")
 			if not (old_walking and new_walking):
@@ -261,6 +262,9 @@ func hit_rect() -> Rect2:
 	return Rect2(-GameData.point(frame.anchor) * sprite.scale, Vector2(frame.rect[2], frame.rect[3]) * sprite.scale).grow(4)
 
 func _physics_process(delta: float) -> void:
+	if direct_presentation:
+		velocity = Vector2.ZERO
+		return
 	if not available or not navigation_ready:
 		return
 	if seat_transition:

@@ -13,3 +13,8 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON "MemoryTask", "MemoryGarbage" TO wanpet_
 GRANT SELECT, INSERT, DELETE ON "ChatEvent" TO wanpet_app;
 GRANT USAGE, SELECT ON SEQUENCE "ChatEvent_id_seq" TO wanpet_app;
 GRANT SELECT, INSERT, UPDATE ON "MediaAsset", "ImageJob", "ImageBudget", "ImageCharge", "ImageGift" TO wanpet_app;
+GRANT SELECT, INSERT, UPDATE ON "ChatExpression", "ChatExpressionState", "ChatExpressionDecision" TO wanpet_app;
+GRANT SELECT, INSERT, UPDATE ON "PetUtteranceJob" TO wanpet_app;
+GRANT SELECT, INSERT, UPDATE ON "EnvironmentPreference", "CityWeather", "PetState", "AppearanceVersion", "ContentVersion", "AssetArtifact", "PetCapability", "ActionExecution", "BehaviorHourPlan", "BehaviorScheduleSlot", "AccountMemoryState", "MemoryEntry", "MemoryEntity", "MemoryRelation", "ProfileChangeProposal", "GenerationJob", "GenerationBudget" TO wanpet_app;
+GRANT SELECT, INSERT ON "ActionEffectLedger", "CompanionToolCall" TO wanpet_app;
+GRANT SELECT, INSERT, UPDATE, DELETE ON "BehaviorRun", "RenderReceipt", "LifeEvent" TO wanpet_app;

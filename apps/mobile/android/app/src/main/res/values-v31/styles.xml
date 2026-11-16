@@ -1,0 +1,6 @@
+<resources>
+    <style name="PetLoadingTheme" parent="PetLoadingBaseTheme">
+        <item name="android:windowSplashScreenBackground">@color/pet_loading_background</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/pet_loading_system_icon</item>
+    </style>
+</resources>

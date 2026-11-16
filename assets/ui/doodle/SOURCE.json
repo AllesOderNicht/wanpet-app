@@ -1,0 +1,156 @@
+{
+  "source": "https://doodle.oreoui.com/",
+  "upstream": "https://github.com/oreo-design/doodle-icons",
+  "package": "@oreo-design/doodle-icons",
+  "version": "0.3.0",
+  "archive": "https://registry.npmjs.org/@oreo-design/doodle-icons/-/doodle-icons-0.3.0.tgz",
+  "archiveSha256": "60c646702973d438e75c55516001942e853e2a3e04c889dc4ff8a7b0a8f5f105",
+  "author": "Nicole Tang",
+  "copyright": "Copyright (c) 2026 Nicole Tang",
+  "license": "MIT",
+  "purpose": "Native UI icons matching the user selected Doodle reference; no Web React dependency",
+  "conversion": "Original 48x48 static SVG files rendered by macOS AppKit NSImage at144x144 PNG with transparent background; SVG geometry unchanged; React Native tintColor supplies cocoa ink",
+  "typefaceReference": {
+    "siteFont": "Schoolbell by Font Diner",
+    "siteFontLicense": "SIL OFL",
+    "chineseImplementation": "Existing bundled LXGWWenKai-Regular (SIL OFL); Schoolbell does not cover Chinese and is not redistributed"
+  },
+  "motion": "Keep controls stable; app press feedback and system/app reduced motion replace continuous SVG boiling",
+  "icons": [
+    {
+      "name": "arrow-left",
+      "svgSha256": "d766de15a2957a40287a4520802e3c28088ae0b0cae2b44e2c93b770089adffa",
+      "pngSha256": "5e35d91b1869b4ae2e0d72348dd05eaea2b4e5991d10989ed34ee4e058082ff7"
+    },
+    {
+      "name": "arrow-right",
+      "svgSha256": "c91e35d6ad584b356a314b6602221195f619a96a62b24964f8597eebc0d49d1e",
+      "pngSha256": "5002a7754056a947745139bda2b2ea8aceb9a012e60af7a8e7340934b69aa073"
+    },
+    {
+      "name": "arrow-up",
+      "svgSha256": "7eb77a2e803df52c610c06c16a4c8a4aff1679bbc092c406431918f8bbcff988",
+      "pngSha256": "fb3a697755d9fdbccbd83f5f485ed4542961ab2ae8e68ccaada93dadfe0a9041"
+    },
+    {
+      "name": "book-open",
+      "svgSha256": "933a29f9ee7df293208eb59850da4f81a7b6810b2410828c01f6cfa7fae8f803",
+      "pngSha256": "2ec7a505a86d640050647fc600275c58549a2e100938f0dfa4c82452a4aa84a0"
+    },
+    {
+      "name": "brush",
+      "svgSha256": "f6e73bff5035f446a897f6bc81d2952438f035816ba3b9f1d921dd9eaa109b58",
+      "pngSha256": "ac537a8d3dce56037444c4be8e7705d7e42ee2e6edb3b9aff88197d3ec6098e0"
+    },
+    {
+      "name": "camera",
+      "svgSha256": "bd7ff638f6327faae1f47aa219815cb9d1595bb2259e5e686d639db8c9fdcbce",
+      "pngSha256": "f3b6eb145c3c6722fe2ec84ed82b7f3434488c7bf257f2d64c931e7cf5c7b7bd"
+    },
+    {
+      "name": "cat",
+      "svgSha256": "24c9a225a76a629f679d3c45c0b5b1dae79dc993433c02d69478b92e1f19e274",
+      "pngSha256": "f630db52c3ef82fa6796cf51341896444cb3e263a6545fb167e5d316c51fa397"
+    },
+    {
+      "name": "chat",
+      "svgSha256": "7c8eaf364d412144119ae22d0884a3e75493a6f0423e3b11bc3d6b27cc3fa06d",
+      "pngSha256": "e6fc4f19f735632024971c9ec62cd02980c8ed9f773bc43a56d0543b91f2b817"
+    },
+    {
+      "name": "check",
+      "svgSha256": "73f9e82523bd8817d557e1c62b0ac33e0172cd999aae62c253cd27606790e889",
+      "pngSha256": "d54ad86e08872d413552559c9f2788ba1e56f806e0abd02915233871bdd5e780"
+    },
+    {
+      "name": "chevron-down",
+      "svgSha256": "07a1f2ca943fb9015e64aed93af8844418b5e7c5871e0d0ac2318f5fb8aafe44",
+      "pngSha256": "e39b304e7baf5417db88a790e6889cb4f3fc2023a5dcfd77051619153c4e9c76"
+    },
+    {
+      "name": "chevron-left",
+      "svgSha256": "c7bd5a1c4e037d07e26463e9b9fd5092ad6c0c695d8163f0ab56991a6a151a75",
+      "pngSha256": "2a9ae69b549c57f73c6896fc2ac48f4f2f5d6500898dcedc7bdfe6be84c0766a"
+    },
+    {
+      "name": "close",
+      "svgSha256": "d6188e5afc3d8e4fc5fbfa0a821c78f29f79b21ad7dd20d3546ba827eb9ce526",
+      "pngSha256": "2edd7dcb0fa8a1fdcafbfd52e04eb21d13e6dbf02836d5e41ce3fab96e9d3a08"
+    },
+    {
+      "name": "ellipsis",
+      "svgSha256": "8b5f7359020575df0a8b8967892840e909bc14afdbb41625c708f765849105ee",
+      "pngSha256": "38efd0eabc5b73f3fbe13c01da6f9cbfdd6d6b165deec01f8a829e015ad5ce03"
+    },
+    {
+      "name": "gear",
+      "svgSha256": "59676bfe117aca10715f96227a43a6f86ea5b1ace2c80c45f838203e399501cf",
+      "pngSha256": "4fc0327727e92534b133a9b1af8ca35f304f7626bd9f6b6ae429fd6a981f38a2"
+    },
+    {
+      "name": "gift-bag",
+      "svgSha256": "a0000cd4e43520af6eef0542de4195cf7211761fa8b05f55e9d08c294b66f30d",
+      "pngSha256": "081be5af64f3fadf83f7d3c4718b7b376097f42dcccc39064adb17ebe5acec57"
+    },
+    {
+      "name": "heart",
+      "svgSha256": "4b6dee4e3b55c2a9899fed5d42645dc0bfed9b3fad4c56ca4e6307d25a6a5260",
+      "pngSha256": "d2976e6f2bc29e38bd3c6161c3aa7ddeb94a495ab999445bb9929afa8fdedb12"
+    },
+    {
+      "name": "home",
+      "svgSha256": "ba62a982d5f0db8e7922913c2ed0e632f82cbfddd8891a3dd46068f82a7bd3e7",
+      "pngSha256": "942484025ea0ba311cdf2c9b022d35de062b2f153b4a1df5299e584a4c36152f"
+    },
+    {
+      "name": "image",
+      "svgSha256": "325d2ce890d408f26741db38e3e77a8e8a4d4d383dce645fb62c7143ab764314",
+      "pngSha256": "1ca2908705a58dd84c837282f9fb4ca61362e7a569ddd325c54cb4754a0304b7"
+    },
+    {
+      "name": "leaf",
+      "svgSha256": "afa49cdb065c00cb0639347906a66d099d12f963f02bc69aa676eabc592509db",
+      "pngSha256": "b0f5de5bdd9031d35de4371321fb8b6687506966f2ec051c0f30044e2da301b9"
+    },
+    {
+      "name": "mail",
+      "svgSha256": "c655ccdc2287a02646e4eff248ce2aaebd86641c782fab3c36c6843caa3d0552",
+      "pngSha256": "de96ffe88931a83484cd799209092e6c018d7df9a32d07cb877f4401cfc337ec"
+    },
+    {
+      "name": "mic",
+      "svgSha256": "a898b87917290956d3043e18b2ff69308240d3ee0891cb3d39387cf3107b42d1",
+      "pngSha256": "6e7432ef693e75562e8c92098d85f7aeb80940761292c17336729a28a150f85a"
+    },
+    {
+      "name": "paw-print",
+      "svgSha256": "41acec6a16318f93eb4676286d5e785d3f596076359b9ef78fd60ff607d4e3f5",
+      "pngSha256": "e59e92488117e8c5f0f24aa727ddd144bf16d079c15c23e9e8c2787eec9d3278"
+    },
+    {
+      "name": "plus",
+      "svgSha256": "b9dcab1856e8387468533883f47bda322207a546a019ce2223994a18bdb50165",
+      "pngSha256": "5e10b05cc51df3ab385e1b25a9da4ecfc7a84c11c767b5984468b41211ad347f"
+    },
+    {
+      "name": "refresh-cw",
+      "svgSha256": "c6b78b8e485fcd1981cb1cb8e515dbadb55349260ac84edd976df88b6a1982d6",
+      "pngSha256": "0590d3bd58466e847bf47a9a2fc4d6bd97afc48a406068104572db210b7f9262"
+    },
+    {
+      "name": "sun",
+      "svgSha256": "35e6c07cda654cc2f8d6d9b119a09d94c264690979226ace8befa11b892341cf",
+      "pngSha256": "e438f688bada8db9575cac6aa9c5ce9a76fa08303234a2d8b7384121a7aac592"
+    },
+    {
+      "name": "tree-pine",
+      "svgSha256": "6e500c04daf2063c99c738b004eb4db0ad1fa958fa82a3d65cf14a6789eba79e",
+      "pngSha256": "2551539067de1b82136325a1d099d8ce3dac73db4fb8669678c791307db100c4"
+    },
+    {
+      "name": "user",
+      "svgSha256": "5e7e44d683e2045754c04dfe7eb6f3473ac6d75bc5a1004b8fe2c28f75750ef9",
+      "pngSha256": "ca2cd46702c9a98d3f79b1a887c8d755d1bfd47c038cfb74d0b420a7eeb1952e"
+    }
+  ]
+}

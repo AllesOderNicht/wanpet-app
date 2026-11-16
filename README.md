@@ -1,9 +1,17 @@
 # 丸宠APP
 
-2026-10-29：已接通画像、吃喝如厕阅读、照顾回执与新的独立物件场景，新增素材只用生图。[本轮实现与验收范围](docs/refactor-2026-10-29/04-implementation.md)记录已完成内容、数据库接入和后续事项。
-原创三花猫与清透水彩“窗边小屋”的轻旅行养成项目。当前移动端采用 React Native + 嵌入式 Godot：RN 负责账号、导航、行囊、旅途、奖励、收藏和设置；Godot 负责分层图片场景、完整精灵动画、寻路与互动。PostgreSQL 后端是库存、旅行结算和收藏的唯一权威。
+2026-11-05：[首页、聊天与旅行重构](docs/companion-refactor-20261105.md)记录 Jev 10–30 分钟持久调度、聊天安静期、已有表情选择、平稳逐字显示及下一条肯定回复确认旅行；验收与安装状态以该记录为准。
 
-iOS/Android 原生构建及主要页面、旅行闭环已在模拟器验证。逐项证据和剩余边界见 [RN 迁移记录](docs/rn-migration.md)，完整环境准备见 [移动端开发说明](apps/mobile/README.md)。已接入 Jev 的真实猫日常决策、持续行为和生活记录，配置与验证见 [自主生活](docs/cat-life.md)。已新增 Haiku 对话、宠物动作邀请、自托管 mem0 和语音输入适配，配置与本地验收见 [宠物对话](docs/pet-chat.md)。正式自主出发调度、商店、真实 ASR 识别、真机性能验收及商店发布仍未完成。
+2026-11-02：[SSE 直推与链路诊断](docs/bugfix-sse-live-push-20261102.md)记录真机分段延迟、SDK 增量直推、前端渲染优化和最新交付验收；[上一轮重构](docs/bugfix-sse-stream-refactor-20261102.md)保留首次修复与验证记录。
+
+2026-11-02：[对话与首页修复记录](docs/bugfix-chat-home-20261102.md)涵盖真实增量回复、改名工具、宠物参考生图、框内附件、全屏保存相册、城市同步与紧凑底栏，以及验证范围和现有素材检查阻断。
+
+2026-10-31：增加 Jev 主动提问、独白与内心 OS，最新表达在宠物旁显示气泡并同步聊天。[主动表达说明](docs/pet-utterances.md)记录接口、后台恢复、验证和原生验收边界。
+
+2026-10-31：按 `Wanpet_Complete_Delivery` 重构持续生活、聊天决策、时间天气、重点记忆和动态表达。[实现与验收记录](docs/refactor-2026-10-30/README.md)说明实际范围、增量迁移、独立 worker、测试证据与尚未验收的外部能力。
+原创三花猫与清透水彩“窗边小屋”的轻旅行养成项目。当前移动端采用 React Native + 嵌入式 Godot：RN 负责账号、导航与界面，Godot 负责分层图片场景和动作呈现。新移动协议直接放置动作，不依赖走路、到达或设备完成回执；PostgreSQL 是生活状态、库存、旅行结算和收藏的权威。
+
+完整环境准备见 [移动端开发说明](apps/mobile/README.md)。当前行为调用和选择性记忆以本轮记录为准；[RN 迁移记录](docs/rn-migration.md)、[旧版自主生活](docs/cat-life.md)和[旧版宠物对话](docs/pet-chat.md)保留历史协议与验收背景。自主旅行出发、商店、真实 ASR、真机性能及商店发布仍待完成。
 
 ## 开发
 
@@ -37,6 +45,8 @@ npm run mobile:android
 
 配置开发库后运行 `npm run db:deploy` 与 `npm run dev:server`。默认本地 API 为 `http://127.0.0.1:3100/v1`；CLIENT_ORIGIN 必须配置。`GET /health` 只表示存活，`GET /ready` 同时验证数据库和迁移。Android 模拟器需 `adb reverse tcp:3100 tcp:3100` 及 `adb reverse tcp:8081 tcp:8081`。
 
+新协议还需要单独运行 `npm run dev:life-worker`，它在 App 关闭后继续推进活动、派发持久化小时计划并清理过期轨迹。worker 要求配置 JEV；天气默认关闭，可复用表达制作预算默认为 0，均不自动购买外部服务。配置、灰度和停用步骤见本轮记录。
+
 ## 构建与验证
 
 - `npm run build`：编译后端、导出 Godot 场景资源、生成 iOS 和 Android 正式 JS bundle；不等同于原生签名打包。
@@ -57,4 +67,4 @@ npm run mobile:android
 - [API](docs/backend-api.md)、[旅行事务与验收](docs/travel-backend.md)、[架构](docs/architecture.md)、[页面规划](docs/ui-flow.md)、[美术方向](docs/art-direction.md)、[QA 与发布](docs/qa-release.md)。
 - [Godot 历史迁移记录](docs/godot-migration.md)、[Godot 开发说明](docs/godot-development.md)保留作为独立客户端对照；当前移动端以 RN 说明为准。
 
-当前测试道具、目的地和奖励不代表正式产品设定。日常行为使用 TokenHub 的 Jev；聊天使用 TokenHub Haiku，长期记忆使用自托管 mem0；正式世界观和商业化仍待确认。GitHub origin 为私有仓库 AllesOderNicht/wanpet-app；不得提交凭据、签名或生产数据。默认禁止 force push；明确授权的历史清理使用精确的 force-with-lease。迁移不自动发布、推送、部署或修改远端数据库；TestFlight 和正式发布另行授权。
+当前测试道具、目的地和奖励不代表正式产品设定。日常行为适配 TokenHub Jev，聊天适配已配置的模型；重点记忆由模型工具写入 PostgreSQL，不再逐轮交给 mem0 自动提取。正式世界观和商业化仍待确认。GitHub origin 为私有仓库 AllesOderNicht/wanpet-app；不得提交凭据、签名或生产数据。默认禁止 force push；明确授权的历史清理使用精确的 force-with-lease。迁移不自动发布、推送、部署或修改远端数据库；TestFlight 和正式发布另行授权。

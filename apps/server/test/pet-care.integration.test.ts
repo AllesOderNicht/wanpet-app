@@ -11,6 +11,7 @@ import { CatLifeService } from '../src/cat-life-service';
 import { ChatService } from '../src/chat-service';
 import { initialCat, type CatState } from '../src/cat-life';
 import { JevDecisions, type PetDecisionContext } from '../src/jev';
+import { CompanionService } from '../src/companion-service';
 
 const url = process.env.TEST_DATABASE_URL;
 if (!url || !/^wanpet_test(?:_[a-z0-9]+)?$/.test(new URL(url).pathname.slice(1))) throw new Error('Isolated TEST_DATABASE_URL required');
@@ -137,7 +138,7 @@ test('pet profile, care and v2 life PostgreSQL/HTTP acceptance', { timeout: 6000
       } finally { jev.decide = originalDecide; }
     });
 
-    await t.test('forgetting during a delayed decision discards old memory selection and keeps pets isolated', async () => {
+    await t.test('protocol activation during a legacy model request rejects the late old write and retires direct forms', async () => {
       const state = await freshState(); state.needs = { hunger: 0.1, fatigue: 0.55, stimulation: 0, alertness: 0 };
       const row = await storeLife(state), room = await db.chatRoom.upsert({ where: { petId: initial.pet.id }, create: { petId: initial.pet.id }, update: {} });
       await db.chatRoom.upsert({ where: { petId: otherInitial.pet.id }, create: { petId: otherInitial.pet.id }, update: {} });
@@ -152,16 +153,15 @@ test('pet profile, care and v2 life PostgreSQL/HTTP acceptance', { timeout: 6000
       try {
         await waiting;
         assert.ok(context!.memories.includes(remembered)); assert.ok(!context!.memories.includes(foreign)); assert.equal(context!.epoch, room.epoch);
-        await chats.manageMemory(identity, randomUUID(), 'clear');
-        assert.equal((await db.chatRoom.findUniqueOrThrow({ where: { petId: initial.pet.id } })).epoch, room.epoch + 1);
-        release(); const result = await slow;
-        assert.equal(result.body.decisionSource, 'rules'); assert.notEqual(result.body.intent?.activity, 'read');
-        assert.equal(await db.longMemory.count({ where: { petId: initial.pet.id, active: true } }), 0);
+        const companion = app.get(CompanionService), activated = await companion.snapshot(identity, initial.pet.id);
+        release(); await assert.rejects(slow, (error: any) => error.code === 'CLIENT_PROTOCOL_RETIRED');
+        const persisted = await db.petState.findUniqueOrThrow({ where: { petId: initial.pet.id } });
+        assert.equal(persisted.revision, activated.life.revision);
+        assert.equal((await db.petLife.findUniqueOrThrow({ where: { petId: initial.pet.id } })).revision, activated.life.revision);
+        await assert.rejects(chats.manageMemory(identity, randomUUID(), 'clear'), (error: any) => error.code === 'MEMORY_VIA_CHAT');
+        assert.equal((await http('profile', { ...profileInput, expectedRevision: 2 })).body.code, 'PROFILE_VIA_CHAT');
+        assert.equal((await http('care', { operation: 'feed', source: 'basic', expectedRevision: activated.life.revision })).body.code, 'CLIENT_PROTOCOL_RETIRED');
         assert.equal((await db.longMemory.findUniqueOrThrow({ where: { id: otherMemory.id } })).active, true);
-        let after: PetDecisionContext | undefined;
-        jev.decide = async (_petId, _revision, _state, _event, _options, _now, value) => { after = value; return undefined; };
-        await cats.advance(identity, randomUUID(), { ...input, surface: 'courtyard', expectedRevision: result.body.revision });
-        assert.equal(after!.epoch, room.epoch + 1); assert.deepEqual(after!.memories, []);
       } finally { release(); await slow.catch(() => {}); jev.decide = originalDecide; }
     });
   } finally { await app.close(); }

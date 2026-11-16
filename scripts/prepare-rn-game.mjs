@@ -16,6 +16,7 @@ for(const name of scripts){const relative=`scripts/${name}`;const text=await rea
 for(const name of ['rn_scene.tscn','room.tscn','pet.tscn'])await copy(`scenes/${name}`);
 for(const name of await readdir(path.join(source,'shaders')))if(name.endsWith('.gdshader'))await copy(`shaders/${name}`);
 await copy('tests/rn_bridge.gd');
+await copy('tests/rn_input.gd');
 await copy('tests/cat_life.gd');
 await copy('tests/cat_live.gd');
 await copy('tests/background_video.gd');

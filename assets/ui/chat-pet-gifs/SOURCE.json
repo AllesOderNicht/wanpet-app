@@ -1,0 +1,60 @@
+{
+  "author": "Wanpet with OpenAI image generation",
+  "license": "Original art generated for the Wanpet project using its Washi cat reference.",
+  "purpose": "Twelve looping built-in Jev chat expressions. Each has a poster for reduced motion and background presentation.",
+  "reference": "assets/ui/washi-v2/chat-cat.png",
+  "referenceProvenance": "assets/ui/washi-v2/SOURCE.json",
+  "calmAndBlinkPoses": "assets/ui/chat-pet-idle/SOURCE.json",
+  "sizePixels": [
+    288,
+    220
+  ],
+  "generatedExpressionMasters": {
+    "curious": {
+      "source": "exec-a9a14c94-2712-4c01-b391-7437f192e162.png",
+      "sha256": "dd2498e0de1d5c0825691eb14203d35a04c4a07e4fc2e9b09fd5bae6f8bbe55a"
+    },
+    "happy": {
+      "source": "exec-4b112e97-5183-40f7-8b97-f5e129d92fd0.png",
+      "sha256": "cf1449433f460d634097bb4fe4fd58987c5d087fbdfc5f553713286c94ad7627"
+    },
+    "loving": {
+      "source": "exec-14c80104-a340-4d13-95c9-f847eac088d7.png",
+      "sha256": "f169d2a5d77967649815619804614d3c50c0817374632842ff77c80aea2a614d"
+    },
+    "playful": {
+      "source": "exec-eddf3f65-79f6-4916-880b-7636c895da90.png",
+      "sha256": "1de173cefaf3c936751622e8045a88c92d6f5569823e05bae5fd8a97d7467f79"
+    },
+    "proud": {
+      "source": "exec-3164656a-fc9e-4928-835a-0183dbefd679.png",
+      "sha256": "2ae940a86c7865f4198ebe627242d561853ba8d1375dfabcf05a5696744eb400"
+    },
+    "sad": {
+      "source": "exec-259147f9-7f5d-45ea-90bd-20f2c36b04ef.png",
+      "sha256": "def8936ba0512e109cc173658267e67537db7c788bb7de8744c003e7be5067dd"
+    },
+    "shy": {
+      "source": "exec-0251b2cd-f459-4ff8-bc04-437fd460acf7.png",
+      "sha256": "bf149f3e6b7c63099d32f4b8a82936c292eacb44508dfc1cdfac8a426c1ddeab"
+    },
+    "sleepy": {
+      "source": "exec-d614e0d6-b713-4f90-947e-30cdc846a779.png",
+      "sha256": "f690d56379498865e5ad59925a3c1c91f31fb819adb1e4e844f8604ec1a1516b"
+    },
+    "surprised": {
+      "source": "exec-9ba4cc50-2e6e-4972-895e-3397ff0c5c48.png",
+      "sha256": "8ffacc1d9b14748b23904aaed9ad53f321bddc05e0e3a3577dcf34176d6e990c"
+    },
+    "thinking": {
+      "source": "exec-890b1e6a-ab53-4713-9813-4869f328b31f.png",
+      "sha256": "401a3552a660ce2b9e58285d7467bf07827db7ac038759b8d2c3f1775072005b"
+    },
+    "worried": {
+      "source": "exec-5cdae9cc-b42a-4fd6-8bdc-3aabf23b1065.png",
+      "sha256": "ee073e7c53279faada0d98ee16ec501c74cc560e9bdb67d059046f8677196f95"
+    }
+  },
+  "assembly": "The key pose for each expression was registered on the reference canvas. Only facial pixels are blended into the original, keeping the silhouette and paws fixed. Each loop is packed from its poster and the Washi blink poses.",
+  "rebuild": "node scripts/pack-chat-pet-gifs.mjs"
+}

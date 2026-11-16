@@ -1,14 +1,44 @@
-import React,{useEffect,useRef,useState} from 'react';
-import {StyleSheet,Text,View} from 'react-native';
+import React,{useCallback,useEffect,useRef,useState} from 'react';
+import {StyleSheet,Text,View,useWindowDimensions,type LayoutChangeEvent} from 'react-native';
 import {RTNGodotView} from '@borndotcom/react-native-godot';
-import {pauseEngine,resumeEngine,sceneEvents,sendScene,startEngine,stopEngine,type SceneEvent,type Surface} from './engine';
-import type {CatLifeView} from '../../../../packages/contracts/src/index';
+import {pauseEngine,resumeEngine,sceneEvents,sendScene,startEngine,stopEngine,type SceneEvent,type Surface,type RoomFrame} from './engine';
+import type {CatLifeView,CompanionSnapshot} from '../../../../packages/contracts/src/index';
 import {colors} from '../screens/shared';
-export function GameSurface({resourcePath,surface,active,available,automatic,reduced,life,onEvent}:{resourcePath:string;surface:Surface;active:boolean;available:boolean;automatic:boolean;reduced:boolean;life?:CatLifeView|null;onEvent:(event:SceneEvent)=>void}) {
- const appliedSurface=useRef<Surface|null>(null);
+export function GameSurface({resourcePath,surface,active,available,automatic,reduced,life,companion,contentPaths,onContent,onEvent,onStartupSettled}:{resourcePath:string;surface:Surface;active:boolean;available:boolean;automatic:boolean;reduced:boolean;life?:CatLifeView|null;companion?:CompanionSnapshot|null;contentPaths?:string[];onContent?:(success:boolean)=>void;onEvent:(event:SceneEvent)=>void;onStartupSettled?:()=>void}) {
+ const appliedSurface=useRef<Surface|null>(null),settled=useRef(false),framePresented=useRef(false);
+ const {scale}=useWindowDimensions();
+ const [layout,setLayout]=useState({width:0,height:0});
+ const width=Math.round(layout.width*scale),height=Math.round(layout.height*scale);
+ const desiredSurface=surface==='home'?'interior':surface;
+ const onLayout=useCallback(({nativeEvent:{layout:bounds}}:LayoutChangeEvent)=>{
+   setLayout(previous=>previous.width===bounds.width&&previous.height===bounds.height?previous:{width:bounds.width,height:bounds.height});
+ },[]);
  const eventHandler=useRef(onEvent);eventHandler.current=onEvent;
- const[ready,setReady]=useState(false);const[error,setError]=useState('');
- useEffect(()=>{appliedSurface.current=null;setReady(false);let alive=true;void startEngine(resourcePath).then(()=>{if(alive)setReady(true);}).catch(e=>{if(alive)setError(e instanceof Error?e.message:String(e));});return()=>{alive=false;void stopEngine().catch(()=>{});};},[resourcePath]);
+ const startupHandler=useRef(onStartupSettled);startupHandler.current=onStartupSettled;
+ const [ready,setReady]=useState(false),[error,setError]=useState(false),[viewportTimedOut,setViewportTimedOut]=useState(false);
+ const settleStartup=useCallback(()=>{
+   if(!settled.current){settled.current=true;startupHandler.current?.();}
+ },[]);
+ const checkFrame=useCallback((frame:RoomFrame)=>{
+   if(appliedSurface.current===surface&&frame.surface===desiredSurface&&width>0&&height>0&&
+      Math.abs(frame.width-width)<=1&&Math.abs(frame.height-height)<=1){
+     framePresented.current=true;setViewportTimedOut(false);settleStartup();
+   }
+ },[width,height,surface,desiredSurface,settleStartup]);
+ const fail=useCallback(()=>{setError(true);settleStartup();},[settleStartup]);
+ useEffect(()=>{
+   appliedSurface.current=null;settled.current=false;framePresented.current=false;
+   setReady(false);setError(false);setViewportTimedOut(false);
+   let alive=true;
+   void startEngine(resourcePath).then(()=>{if(alive)setReady(true);}).catch(()=>{if(alive)fail();});
+   return()=>{alive=false;void stopEngine().catch(()=>{});};
+ },[resourcePath,fail]);
+ // Cover the native bridge startup as well as the first sized viewport. Pause while hidden.
+ useEffect(()=>{
+   if(!active||settled.current)return;
+   const timer=setTimeout(()=>{if(!settled.current){setViewportTimedOut(true);settleStartup();}},10000);
+   return()=>clearTimeout(timer);
+ },[resourcePath,active,settleStartup]);
  useEffect(()=>{
    if(!ready)return;
    if(active)resumeEngine();else pauseEngine();
@@ -31,21 +61,33 @@ export function GameSurface({resourcePath,surface,active,available,automatic,red
        if(!await dispatch({type:'surface',value:surface}))return;
        appliedSurface.current=surface;
      }
-     const desiredSurface=surface==='home'?'interior':surface;
+     if(!framePresented.current&&width>0&&height>0&&!await dispatch({type:'request_frame',surface:desiredSurface,width,height}))return;
      // The room can change before its new authoritative intention arrives.
-     if(life&&(!life.intent||life.intent.surface===desiredSurface)){
-       if(!await dispatch({type:'life',value:life}))return;
+     if(life&&(life.version===3||!life.intent||life.intent.surface===desiredSurface)){
+       if(!await dispatch({type:'life',value:{...life,appearanceVersionId:companion?.appearanceVersionId,executionStateVersion:companion?.execution?.stateVersion,playbackMode:companion?.content?.playbackMode}}))return;
+       if(companion?.execution&&companion.content?.renderer.type==='builtin'&&alive)onContent?.(true);
+       if(companion?.content?.renderer.type==='png_frames'&&contentPaths?.length){
+         const accepted=await sendScene({type:'content',manifest:companion.content,paths:contentPaths});if(alive)onContent?.(accepted);
+       }
      }
-     if(alive)setError('');
-   })().catch(e=>{if(alive)setError(e instanceof Error?e.message:String(e));});
+     if(alive)setError(false);
+   })().catch(()=>{if(alive)fail();});
    return()=>{alive=false;};
- },[ready,active,surface,available,automatic,reduced,life]);
+ },[ready,active,surface,available,automatic,reduced,life,companion,contentPaths,width,height,desiredSurface,fail]);
  useEffect(()=>{
    if(!ready||!active)return;
    let alive=true,reading=false;
-   const timer=setInterval(()=>{if(!alive||reading)return;reading=true;void sceneEvents().then(events=>{for(const event of events){if(!alive)return;eventHandler.current(event);}}).catch(e=>{if(alive)setError(e instanceof Error?e.message:String(e));}).finally(()=>{reading=false;});},250);
+   const timer=setInterval(()=>{if(!alive||reading)return;reading=true;
+     void sceneEvents().then(events=>{
+       for(const event of events){
+         if(!alive)return;
+         if(event.type==='room_frame')checkFrame(event);
+         else eventHandler.current(event);
+       }
+     }).catch(()=>{if(alive)fail();}).finally(()=>{reading=false;});
+   },250);
    return()=>{alive=false;clearInterval(timer);};
- },[ready,active]);
- return <View collapsable={false} style={StyleSheet.absoluteFill} pointerEvents={active?'auto':'none'}><RTNGodotView style={StyleSheet.absoluteFill}/>{(!ready||!!error)&&<View style={styles.notice}><Text accessibilityRole={error?'alert':'text'} style={styles.text}>{error?'小屋暂时无法打开，请重新启动应用。':'正在打开小屋…'}</Text></View>}</View>;
+ },[ready,active,checkFrame,fail]);
+ return <View onLayout={onLayout} collapsable={false} style={StyleSheet.absoluteFill} pointerEvents={active?'auto':'none'}><RTNGodotView style={StyleSheet.absoluteFill}/>{(error||viewportTimedOut)&&<View style={styles.notice}><Text accessibilityRole="alert" style={styles.text}>小屋暂时无法打开，请重新启动应用。</Text></View>}</View>;
 }
 const styles=StyleSheet.create({notice:{...StyleSheet.absoluteFillObject,backgroundColor:colors.paper,justifyContent:'center',alignItems:'center',padding:24},text:{color:colors.ink,fontSize:16}});

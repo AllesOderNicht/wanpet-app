@@ -1,0 +1,142 @@
+{
+  "generationTool": "OpenAI builtin image_gen",
+  "styleSkill": "washi-storybook 2.0.0 (user supplied)",
+  "author": "OpenAI image_gen for Wanpet",
+  "license": "Generated project assets",
+  "assets": [
+    {
+      "name": "paper-ivory",
+      "file": "paper-ivory.png",
+      "author": "OpenAI image_gen",
+      "purpose": "Reusable subtle app paper background",
+      "prompt": "Use case: stylized-concept. Asset type: reusable app background paper material, not UI. Generate a perfectly flat edge-to-edge square sheet of very pale clean ivory Japanese washi paper, color approximately #FFF9EF with extremely fine subtle natural fibers and faint cloudy watercolor tooth at 3% contrast. Fine softly mottled matte surface only, delicately luminous clean paper. Neutral warm white with no overall yellow/brown filter; no stains, shadows, vignette, lighting gradient or dark edges. No text, no icons, no illustration, no border, no objects, no symbols. Uniform brightness from edge to edge, visually seamless enough for a quiet mobile reading background. The supplied image is STYLE AND MATERIAL REFERENCE ONLY: extract ONLY its faint pale paper background, do not include its cat, typography, screen, controls or shapes. Square 1024px composition.",
+      "referenced_image_paths": [
+        "/Users/xiamujiadesanhuamao/.codex/visualizations/2026/10/31/01a1910e-ef20-7c81-a5c1-1cb68a4ed1e7/washi-v2-pages-20261101/22-chat.png"
+      ],
+      "transparent_background": false,
+      "source": "/Users/xiamujiadesanhuamao/.codex/generated_images/01a19632-e8ff-7a62-a290-97337563b0b7/exec-cdfd5c2f-0d24-4840-bf21-2d9bde256848.png"
+    },
+    {
+      "name": "travel-bundle",
+      "file": "travel-bundle.png",
+      "author": "OpenAI image_gen",
+      "purpose": "Travel bag empty/packed base illustration",
+      "prompt": "Use case: background-extraction. Asset type: single isolated transparent mobile-app illustration. Recreate ONLY the empty open cloth travel pouch in the supplied approved screen as a standalone painted asset, preserving its exact visible shape, structure and view: shallow wide oval open pouch viewed from a slightly elevated frontal angle, soft natural ivory cotton fabric folds around the perimeter, large muted sage-and-cream gingham lining inside back wall, pale sage fabric bottom, gathering drawstrings at left and right, a small two-leaf sage emblem stitched on the center front outer fabric patch. Wide shape about2:1, nothing inside. Fine warm cocoa pencil/ink contours with delicate thin watercolor wash and matte washi texture on the fabric itself. Match the reference object's proportions and painterly details, NO added objects. Importantly REMOVE ALL writing including 放进一点旅途心意; the interior must be completely blank cloth with no decorative leaf motifs inside. Transparent background with true alpha, no paper backdrop, no ground, no cast shadow outside the object, no checkerboard, no UI, no text, no mobile screen. Center the entire pouch on a landscape canvas with just6% transparent padding, cords fully visible. This image is object/content and style reference, not a screen to copy.",
+      "referenced_image_paths": [
+        "/Users/xiamujiadesanhuamao/.codex/visualizations/2026/10/31/01a1910e-ef20-7c81-a5c1-1cb68a4ed1e7/washi-v2-pages-20261101/09-bag-empty.png"
+      ],
+      "transparent_background": true,
+      "source": "/Users/xiamujiadesanhuamao/.codex/generated_images/01a19632-e8ff-7a62-a290-97337563b0b7/exec-cb5c80e3-f9e7-4e09-924f-c9d5c418892f.png"
+    },
+    {
+      "name": "travel-food",
+      "file": "travel-food.png",
+      "author": "OpenAI image_gen",
+      "purpose": "Travel inventory item illustration",
+      "prompt": "Use case: background-extraction. Asset type: isolated transparent item illustration for a mobile travel inventory. Recreate ONLY the food bento illustration in the lower-left item card of the approved reference. One shallow circular bamboo takeaway bento bowl, slightly oval in perspective, viewed from above at a3/4 angle, clear golden ivory bamboo wood grain and small slits around lower outer rim. Inside: fluffy white rice in the front/left topped with a small orange carrot flower, rolled yellow omelette slices toward back/right, small green vegetables along back edge. Identical cozy watercolor illustrative rendering: fine warm cocoa pencil contours and thin matte watercolors with crisp delicate food edges, not photorealistic, not3D. Match reference bowl silhouette and palette; it must work when displayed at100px. Only ONE bento bowl, no lid, no extra utensils. Tight square canvas, center the food with8% transparent margins. TRUE TRANSPARENT alpha background. No UI, no phone, no paper backdrop, no border, no floor, no ground shadow, no caption, no writing. Reference is content and style for the one food item ONLY, do not copy its screen or any other objects.",
+      "referenced_image_paths": [
+        "/Users/xiamujiadesanhuamao/.codex/visualizations/2026/10/31/01a1910e-ef20-7c81-a5c1-1cb68a4ed1e7/washi-v2-pages-20261101/09-bag-empty.png"
+      ],
+      "transparent_background": true,
+      "source": "/Users/xiamujiadesanhuamao/.codex/generated_images/01a19632-e8ff-7a62-a290-97337563b0b7/exec-f52d3d59-84b9-4fd1-8108-7323eabc11ad.png"
+    },
+    {
+      "name": "travel-water",
+      "file": "travel-water.png",
+      "author": "OpenAI image_gen",
+      "purpose": "Travel inventory item illustration",
+      "prompt": "Use case: background-extraction. Asset type: isolated transparent item illustration for a mobile travel inventory. Recreate ONLY the water flask shown in the lower-right item card of the approved reference. ONE short round cylindrical muted sage-green translucent glass bottle, soft square shoulders, chunky pale natural bamboo screw cap with visible wood grain and a beige fabric carrying loop hanging down the right side. Bottle decorated with three simple small ivory daisies with restrained warm yellow centers on the front, with a few pale green stems/leaves as in the reference. Slightly elevated front3/4 view, bottle fills most of upright square canvas with8% clear padding. Fine warm cocoa pencil/ink line at meaningful contours, delicate matte translucent watercolor washes and light washi pigment texture inside the object. Faithful reference proportions and colors; no face and no chibi changes. True TRANSPARENT alpha background, no white or paper matte, no fake checkerboard, no floor, no ground shadow, no UI, no text, no mobile screen. Supplied image is content/style reference for this bottle ONLY.",
+      "referenced_image_paths": [
+        "/Users/xiamujiadesanhuamao/.codex/visualizations/2026/10/31/01a1910e-ef20-7c81-a5c1-1cb68a4ed1e7/washi-v2-pages-20261101/09-bag-empty.png"
+      ],
+      "transparent_background": true,
+      "source": "/Users/xiamujiadesanhuamao/.codex/generated_images/01a19632-e8ff-7a62-a290-97337563b0b7/exec-04f8d2ca-4ff0-481b-993b-46a15d947a32.png"
+    },
+    {
+      "name": "chat-cat",
+      "file": "chat-cat.png",
+      "author": "OpenAI image_gen",
+      "purpose": "Chat input pet head and paws overlay",
+      "prompt": "Use case: identity-preserve / background-extraction. Asset type: isolated transparent pet head plus two front paws, for the top-right edge of a chat input. Faithfully recreate ONLY the calico kitten peeking over the input at bottom-right of the approved reference. Kitten has realistic young-cat proportions, upright pointed pink-lined ears, amber-brown round eyes, small pink nose, soft ivory-white muzzle and chest, delicate whiskers. Identity anchors: warm orange fur on viewer-left ear and upper-left forehead; charcoal-gray fur on viewer-right ear and forehead; irregular broad ivory-white blaze between eyes spreading to white cheeks. BOTH ivory front paws rest side-by-side on a completely invisible horizontal edge at the bottom of the asset, paws fully visible. Face looks calmly and attentively toward viewer, mouth closed; not a squat kawaii sticker and no blush. Preserve the specific reference head shape, fine soft painted fur, paws, markings and eye size. Very fine cocoa pencil contour and airy matte watercolor, transparent outside painted fur. Show only head and two paws, no torso, no body, no tail, no scene or speech. True transparent alpha; no paper/white matte, no checkerboard, no drawn support line, no input box, no UI, no text or icons. Tight square-ish canvas with only5% clear margins around ears/whiskers/paws, bottom row paws aligned horizontally. Supplied image is character identity, pose and style reference ONLY.",
+      "referenced_image_paths": [
+        "/Users/xiamujiadesanhuamao/.codex/visualizations/2026/10/31/01a1910e-ef20-7c81-a5c1-1cb68a4ed1e7/washi-v2-pages-20261101/22-chat.png"
+      ],
+      "transparent_background": true,
+      "source": "/Users/xiamujiadesanhuamao/.codex/generated_images/01a19632-e8ff-7a62-a290-97337563b0b7/exec-95b31153-b265-4d1b-bffd-2713c819a60d.png"
+    },
+    {
+      "name": "forest",
+      "file": "forest.png",
+      "author": "OpenAI image_gen",
+      "purpose": "Forest postcard artwork",
+      "prompt": "Use case: illustration-story. Asset type: full-bleed landscape illustration for the existing forest travel postcard. Faithfully recreate ONLY the forest painting inside the largest postcard in the supplied approved album screen. A quiet sunlit walking path leading from the bottom center through a leafy woodland into soft misty blue-green hills in the distance. Tall lightly textured tree trunks frame left and right edges, upper branches with fresh sage/olive leaves form a loose canopy, pale sunshine dapples beige stone and earth path. Rounded mossy gray rocks and small green ground plants along both sides. Fine soft cocoa pencil/ink at structural contours, transparent delicate watercolor washes with visible paper tooth, matte restful Japanese storybook rendering. Preserve reference composition, asymmetry, distant hills and path bend, with natural light greens, muted blue mountains and warm ivory path; no sepia overlay. Landscape4:3 edge-to-edge rectangular painting. No postcard card, no white margin, no torn paper border, no caption, no text, no symbols, no cat or person, no interface. Opaque painted artwork fills every pixel. Reference is composition/content/style of the forest painting ONLY.",
+      "referenced_image_paths": [
+        "/Users/xiamujiadesanhuamao/.codex/visualizations/2026/10/31/01a1910e-ef20-7c81-a5c1-1cb68a4ed1e7/washi-v2-pages-20261101/15-album.png"
+      ],
+      "transparent_background": false,
+      "source": "/Users/xiamujiadesanhuamao/.codex/generated_images/01a19632-e8ff-7a62-a290-97337563b0b7/exec-16542360-6588-4237-83c9-2ecf72675753.png"
+    },
+    {
+      "name": "stream",
+      "file": "stream.png",
+      "author": "OpenAI image_gen",
+      "purpose": "Stream postcard artwork",
+      "prompt": "Use case: illustration-story. Asset type: full-bleed landscape artwork for an existing stream travel postcard. Faithfully recreate ONLY the small stream painting in the lower-left postcard of the supplied approved album screen. A shallow gently flowing crystal-clear pale blue-green woodland brook through smooth warm-gray rocks, with soft ripples and small light reflections, foreground stones at left and right, a larger rounded mossy rock on right midground, leafy trees framing both banks. The brook leads from bottom center/right into a small sunlit opening toward upper middle among distant blue-green tree shapes. Fine watercolor paper texture, thin warm cocoa pencil contours on trees/rocks and layered transparent sage/olive/mist-blue watercolors. Same art direction as supplied approved forest/stream paintings; preserve brook subject and3/4 natural perspective, sunny fresh green woodland not autumn. Landscape4:3, rectangular edge-to-edge image, painting occupies every pixel. No UI, no postcard border, no paper margin, no torn edges, no text/caption, no cat or other characters, no logos. Input1 is composition/content/style reference ONLY for lower-left stream artwork; Input2 establishes matching forest palette and brush language without importing its path or wooden fence.",
+      "referenced_image_paths": [
+        "/Users/xiamujiadesanhuamao/.codex/visualizations/2026/10/31/01a1910e-ef20-7c81-a5c1-1cb68a4ed1e7/washi-v2-pages-20261101/15-album.png",
+        "/Users/xiamujiadesanhuamao/Desktop/my_code/wanchong/wanpet-app/assets/ui/washi-v2/forest.png"
+      ],
+      "transparent_background": false,
+      "source": "/Users/xiamujiadesanhuamao/.codex/generated_images/01a19632-e8ff-7a62-a290-97337563b0b7/exec-029525f5-f5e8-4a28-aa48-8a1119b0b922.png"
+    },
+    {
+      "name": "meadow",
+      "file": "meadow.png",
+      "author": "OpenAI image_gen",
+      "purpose": "Meadow postcard artwork",
+      "prompt": "Use case: illustration-story. Asset type: full-bleed landscape artwork for an existing meadow travel postcard. Faithfully recreate ONLY the small meadow painting in the lower-right postcard of the supplied approved album screen. A gently rolling sunny pale-green meadow, scattered tiny white and soft yellow wildflowers in the foreground, a narrow pale footpath crossing the middle distance left-to-right, dark muted sage trees in small clusters around the sides and middle hills, layered desaturated blue-green mountain ridges on horizon, light mist-blue sky with a few soft ivory clouds. Wide expansive airy green landscape; no close-up flower bouquet. Delicate fine cocoa pencil contours only at meaningful structures, transparent thin watercolor washes, matte paper tooth, gentle natural bright light, quiet Japanese storybook rendering. Preserve reference placement of meadow foreground, small distant trees and broad mountains; no yellow/brown overlay and no high saturation. Landscape4:3 full-bleed rectangular painting, every pixel painted. No postcard card, no paper border, no frame, no caption, no text/UI, no cat or people. Input1 is content/composition/style for the lower-right meadow painting ONLY. Input2 is the same series' palette/brush-language reference without importing its forest or path composition.",
+      "referenced_image_paths": [
+        "/Users/xiamujiadesanhuamao/.codex/visualizations/2026/10/31/01a1910e-ef20-7c81-a5c1-1cb68a4ed1e7/washi-v2-pages-20261101/15-album.png",
+        "/Users/xiamujiadesanhuamao/Desktop/my_code/wanchong/wanpet-app/assets/ui/washi-v2/forest.png"
+      ],
+      "transparent_background": false,
+      "source": "/Users/xiamujiadesanhuamao/.codex/generated_images/01a19632-e8ff-7a62-a290-97337563b0b7/exec-373125a8-49ac-4a0b-8d54-21686be35571.png"
+    },
+    {
+      "name": "profile-wash",
+      "file": "profile-wash.png",
+      "author": "OpenAI image_gen",
+      "purpose": "Pale blue irregular watercolor backdrop for live pet name on approved profile page",
+      "prompt": "Use case: background-extraction. Asset type: one isolated transparent watercolor brushwash used behind a live pet name in a native mobile UI. Recreate ONLY the wide very pale mist-blue watercolor wash behind the pet name in the supplied approved profile screen. One horizontally elongated soft hand-painted patch, about3:1 wide-to-tall, slightly irregular rounded ends and naturally uneven dry-brush scalloped edges, wispy feathered pigment toward transparent edges. Thin layers of clean pale cool sky/mist-blue watercolor (#DCEEF6 family), with slight granulation and washi tooth only inside the painted blue shape. Quiet low-contrast watercolor surface, light enough for deep cocoa editable text to be clearly readable over it. Preserve reference wash's loose horizontal silhouette and gentle blue variations. This is NOT a card: no straight rectangular border, no crisp rounded rectangle, no outline, no shadow, no gloss. The supplied reference is CONTENT/STYLE reference for blue wash ONLY: absolutely omit the pet name, all text, yellow attention rays, green underline, icons and all other UI. TRUE TRANSPARENT alpha background outside the wash; no white paper sheet, no fake checkerboard. Landscape3:1 canvas; center this single wide wash with about5% clear transparent padding around its furthest painted edge. Do not put any letters, numbers or symbols anywhere.",
+      "referenced_image_paths": [
+        "/Users/xiamujiadesanhuamao/.codex/visualizations/2026/10/31/01a1910e-ef20-7c81-a5c1-1cb68a4ed1e7/washi-v2-pages-20261101/07-profile.png"
+      ],
+      "transparent_background": true,
+      "source": "/Users/xiamujiadesanhuamao/.codex/generated_images/01a19632-e8ff-7a62-a290-97337563b0b7/exec-ddcaa9d4-2126-415a-b584-3561c84f5c28.png"
+    },
+    {
+      "name": "trip-bag",
+      "file": "trip-bag.png",
+      "author": "OpenAI image_gen",
+      "purpose": "Large watercolor travel-bag hero for approved idle travel page11",
+      "prompt": "Use case: background-extraction. Production asset: isolate ONLY the large cloth travel bag illustrated in the center of the approved mobile screen. Recreate that exact bag shape and details, not an icon. A small soft drawstring shoulder sack, front3/4 view, sage-green side panels and gathered ruffled top, ivory cotton front pocket/body panel with a simple three-leaf sage sprig emblem, golden-beige drawstring tied into a loose knot at top-left/front with two tassel ends, a wide muted sage shoulder strap looping from upper back down along the right side. Matte ivory/sage cloth with fine warm cocoa pencil/ink contours and delicate watercolor granulation and paper tooth inside the object. Rounded soft base, recognizable textile folds, natural proportions. Match source bag silhouette, colors and slightly tilted angle; no simplified outline-only icon, no plastic3D. Single complete bag centered on near-square canvas, only6% transparent safety margin with straps/tassels fully inside. True transparent alpha outside the painted object; no paper sheet/backdrop, no floor, no UI, no title, no captions, no lettering, no other objects or characters. The supplied screen is CONTENT AND STYLE reference for its center bag ONLY. Do not copy any controls, labels or phone chrome.",
+      "referenced_image_paths": [
+        "/Users/xiamujiadesanhuamao/.codex/visualizations/2026/10/31/01a1910e-ef20-7c81-a5c1-1cb68a4ed1e7/washi-v2-pages-20261101/11-trip-idle.png"
+      ],
+      "transparent_background": true,
+      "source": "/Users/xiamujiadesanhuamao/.codex/generated_images/01a19632-e8ff-7a62-a290-97337563b0b7/exec-b8329a1b-360b-4305-ad87-cb6953b880cd.png"
+    },
+    {
+      "name": "trip-envelope",
+      "file": "trip-envelope.png",
+      "author": "OpenAI image_gen",
+      "purpose": "Large watercolor envelope hero for approved ready-to-claim travel page13",
+      "prompt": "Use case: background-extraction. Production asset: isolate ONLY the large watercolor envelope illustrated in the center of the approved mobile screen. Recreate that exact envelope as an illustration, not an icon. One softly textured ivory paper envelope seen from its back/flap side, broad landscape3:2 rectangular envelope with visible folded triangular side panels in pale sage-green and large ivory triangular flap pointing downward. A small hand-painted three-leaf green sprig centered on the flap. Envelope tilted slightly counterclockwise about8degrees, upper-right corner higher than upper-left, fine warm cocoa pencil/ink outlines, very pale sage/ivory watercolor washes with paper tooth within the paper itself. Preserve source envelope shape, folded-paper structure and tonal variation. Keep the three short sage watercolor notification rays immediately above its upper-right corner as in the source, no extra decorations. Full envelope and all3rays centered on a landscape4:3 transparent canvas with7% clear margin. True transparent alpha outside the artwork; no paper sheet background, no floor, no text, no captions, no phone/UI, no controls, no character. The supplied screen is CONTENT AND STYLE reference for the envelope plus its3small rays ONLY. Do not reproduce surrounding screen or text.",
+      "referenced_image_paths": [
+        "/Users/xiamujiadesanhuamao/.codex/visualizations/2026/10/31/01a1910e-ef20-7c81-a5c1-1cb68a4ed1e7/washi-v2-pages-20261101/13-trip-ready.png"
+      ],
+      "transparent_background": true,
+      "source": "/Users/xiamujiadesanhuamao/.codex/generated_images/01a19632-e8ff-7a62-a290-97337563b0b7/exec-857796f2-bf24-4d3b-8e8f-558fe20b7e12.png"
+    }
+  ]
+}

@@ -10,6 +10,7 @@ export interface Config {
   memory?: { databaseUrl: string; apiKey: string };
   speech?: { apiKey: string; baseUrl: string; model: string };
   mediaRoot?: string;
+  companion?: { weather: boolean; generationDailyBudgetFen: number };
   images?: { apiKey: string; baseUrl: string; model: string; size: '2K'; unitPriceFen: number; dailyBudgetFen: number; referencePath: string };
 }
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
@@ -80,5 +81,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     if (!Number.isSafeInteger(dailyBudgetFen) || dailyBudgetFen < 1 || dailyBudgetFen > 100000) throw new Error('Invalid IMAGE_DAILY_BUDGET_FEN');
     images = { apiKey: env.SEEDREAM_API_KEY, baseUrl: base.toString().replace(/\/$/, ''), model, size: '2K', unitPriceFen, dailyBudgetFen, referencePath: resolve(env.PET_IMAGE_REFERENCE_PATH ?? 'assets/characters/calico/calico-character-reference-v1.png') };
   }
-  return { databaseUrl: url.toString(), port, host, origins, mode: mode as Config['mode'], mediaRoot: resolve(env.PET_MEDIA_DIR ?? '.data/pet-images'), ...(images ? { images } : {}), ...(jev ? { jev } : {}), ...(chat ? { chat } : {}), ...(memory ? { memory } : {}), ...(speech ? { speech } : {}) };
+  const generationDailyBudgetFen = Number(env.PET_CONTENT_DAILY_BUDGET_FEN ?? 0);
+  if (!Number.isSafeInteger(generationDailyBudgetFen) || generationDailyBudgetFen < 0 || generationDailyBudgetFen > 100000) throw new Error('Invalid PET_CONTENT_DAILY_BUDGET_FEN');
+  if (env.PET_WEATHER_ENABLED && !['true', 'false'].includes(env.PET_WEATHER_ENABLED)) throw new Error('Invalid PET_WEATHER_ENABLED');
+  return { companion: { weather: env.PET_WEATHER_ENABLED === 'true', generationDailyBudgetFen }, databaseUrl: url.toString(), port, host, origins, mode: mode as Config['mode'], mediaRoot: resolve(env.PET_MEDIA_DIR ?? '.data/pet-images'), ...(images ? { images } : {}), ...(jev ? { jev } : {}), ...(chat ? { chat } : {}), ...(memory ? { memory } : {}), ...(speech ? { speech } : {}) };
 }

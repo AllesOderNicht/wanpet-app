@@ -10,6 +10,8 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class WanpetHttpTest {
+  private val imageId = "12345678-1234-4234-8234-123456789abc"
+  private val png = java.util.Base64.getDecoder().decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=")
   private fun server(response: MockResponse, check: (MockWebServer, String) -> Unit) {
     val server = MockWebServer()
     server.enqueue(response)
@@ -92,5 +94,76 @@ class WanpetHttpTest {
     val http=WanpetHttp(false)
     try { assertThrows(IllegalArgumentException::class.java) { http.request("http://127.0.0.1:3100/v1","GET",emptyMap(),null) } }
     finally { http.close() }
+  }
+
+  @Test fun downloadsOriginalFromFixedMediaPathWithAuthentication() {
+    server(MockResponse().setHeader("Content-Type", "image/png").setBody(Buffer().write(png))) { server, base ->
+      val http = WanpetHttp(true)
+      try {
+        val image = http.image(base + "v1/", imageId, "test-only")
+        assertArrayEquals(png, image.bytes); assertEquals("png", image.extension)
+        val request = server.takeRequest(1, TimeUnit.SECONDS)!!
+        assertEquals("/v1/me/media/$imageId/content?preview=0", request.path)
+        assertEquals("Bearer test-only", request.getHeader("Authorization"))
+      } finally { http.close() }
+    }
+  }
+
+  @Test fun rejectsImageRedirectsWithoutFollowingThem() {
+    server(MockResponse().setResponseCode(302).setHeader("Location", "/target")) { server, base ->
+      val http = WanpetHttp(true)
+      try {
+        val error = assertThrows(WanpetHttp.ImageDownloadException::class.java) { http.image(base, imageId, "test-only") }
+        assertEquals("IMAGE_DOWNLOAD_FAILED", error.code); assertEquals(1, server.requestCount)
+      } finally { http.close() }
+    }
+  }
+
+  @Test fun imageErrorsPreserveAuthenticationAndDeletedResourceStatus() {
+    for ((status, code) in listOf(401 to "UNAUTHENTICATED", 404 to "IMAGE_NOT_FOUND")) {
+      server(MockResponse().setResponseCode(status)) { _, base ->
+        val http = WanpetHttp(true)
+        try { assertEquals(code, assertThrows(WanpetHttp.ImageDownloadException::class.java) { http.image(base, imageId, "test-only") }.code) }
+        finally { http.close() }
+      }
+    }
+  }
+
+  @Test fun rejectsImageMimeMismatchAndDamagedBytes() {
+    for (response in listOf(MockResponse().setHeader("Content-Type", "text/html").setBody(Buffer().write(png)), MockResponse().setHeader("Content-Type", "image/jpeg").setBody(Buffer().write(png)), MockResponse().setHeader("Content-Type", "image/png").setBody("broken"))) {
+      server(response) { _, base ->
+        val http = WanpetHttp(true)
+        try { assertThrows(IllegalArgumentException::class.java) { http.image(base, imageId, "test-only") } }
+        finally { http.close() }
+      }
+    }
+  }
+
+  @Test fun rejectsArbitraryImageDestinationsAndIdsBeforeSending() {
+    server(MockResponse()) { server, base ->
+      val http = WanpetHttp(true)
+      try {
+        assertThrows(IllegalArgumentException::class.java) { http.image(base, "../secret", "test-only") }
+        assertThrows(IllegalArgumentException::class.java) { http.image(base + "?redirect=target", imageId, "test-only") }
+        assertThrows(IllegalArgumentException::class.java) { http.image("http://example.com/v1", imageId, "test-only") }
+        assertEquals(0, server.requestCount)
+      } finally { http.close() }
+    }
+  }
+
+  @Test fun boundsChunkedImageResponsesAndTotalDownloadTime() {
+    server(MockResponse().setHeader("Content-Type", "image/png").setChunkedBody(Buffer().write(ByteArray(10 * 1024 * 1024 + 1)), 8192)) { _, base ->
+      val http = WanpetHttp(true)
+      try { assertThrows(IllegalArgumentException::class.java) { http.image(base, imageId, "test-only") } }
+      finally { http.close() }
+    }
+    server(MockResponse().setHeader("Content-Type", "image/png").setBody(Buffer().write(png)).throttleBody(1, 50, TimeUnit.MILLISECONDS)) { _, base ->
+      val http = WanpetHttp(true, imageTimeoutMillis = 250)
+      val started = System.nanoTime()
+      try {
+        assertThrows(IOException::class.java) { http.image(base, imageId, "test-only") }
+        assertTrue((System.nanoTime() - started) / 1_000_000 < 1500)
+      } finally { http.close() }
+    }
   }
 }

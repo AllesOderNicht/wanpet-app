@@ -22,15 +22,17 @@
 - (void)dealloc { [[NSNotificationCenter defaultCenter] removeObserver:self]; }
 - (void)updateMaterial {
   BOOL opaque = UIAccessibilityIsReduceTransparencyEnabled() || UIAccessibilityDarkerSystemColorsEnabled();
-  self.material.backgroundColor = opaque ? [UIColor colorWithRed:1 green:.97 blue:.91 alpha:1] : UIColor.clearColor;
+  UIColor *paper = [UIColor colorWithRed:1 green:249.0/255.0 blue:241.0/255.0 alpha:1];
+  self.material.backgroundColor = opaque ? paper : UIColor.clearColor;
   if (opaque) {
     self.material.effect = nil;
   } else if (@available(iOS 26.0, *)) {
     UIGlassEffect *glass = [UIGlassEffect effectWithStyle:UIGlassEffectStyleClear];
     glass.interactive = NO;
-    glass.tintColor = [UIColor colorWithRed:1 green:.97 blue:.91 alpha:.12];
+    glass.tintColor = [paper colorWithAlphaComponent:.12];
     self.material.effect = glass;
   } else {
+    self.material.backgroundColor = [paper colorWithAlphaComponent:.12];
     self.material.effect = [UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemThinMaterialLight];
   }
 }
@@ -59,7 +61,7 @@ RCT_EXPORT_MODULE(WanpetGlassView)
     self.userInteractionEnabled = NO;
     _image = [UIImageView new];
     _image.contentMode = UIViewContentModeScaleAspectFit;
-    _image.tintColor = [UIColor colorWithRed:.286 green:.243 blue:.188 alpha:1];
+    _image.tintColor = [UIColor colorWithRed:74.0/255.0 green:63.0/255.0 blue:53.0/255.0 alpha:1];
     [self addSubview:_image];
   }
   return self;

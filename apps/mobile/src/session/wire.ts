@@ -73,7 +73,7 @@ export function catRequest(v:unknown):v is CatLifeRequest {
 }
 export function catLife(v:unknown):v is CatLifeView {
  if(!record(v)||!text(v.petId)||!integer(v.revision)||!timestamp(v.serverNow)||typeof v.automatic!=='boolean'
-  ||!member(v.cushion,['sunny','shelter'])||!member(v.decisionSource,['jev','rules','continuity'])||(v.version!==undefined&&v.version!==2))return false;
+  ||!member(v.cushion,['sunny','shelter'])||!member(v.decisionSource,['jev','rules','continuity'])||(v.version!==undefined&&v.version!==2&&v.version!==3))return false;
  if(!traits(v.temperament)||!record(v.needs)||!['hunger','fatigue','stimulation','alertness'].every(k=>unit((v.needs as Record<string,unknown>)[k]))
   ||!record(v.preferences)||!legacySpots.every(k=>unit((v.preferences as Record<string,unknown>)[k]))
   ||!PET_SPOTS.every(k=>!Object.hasOwn(v.preferences as object,k)||unit((v.preferences as Record<string,unknown>)[k])))return false;
@@ -81,8 +81,10 @@ export function catLife(v:unknown):v is CatLifeView {
   const i=v.intent;
   if(!record(i)||!id(i.id)||!member(i.activity,PET_ACTIVITIES)||!member(i.spot,PET_SPOTS)||!member(i.surface,['interior','courtyard'])
    ||!timestamp(i.startedAt)||!integer(i.durationSeconds,1)||i.durationSeconds>180)return false;
-  if(i.protocolVersion!==undefined&&i.protocolVersion!==2)return false;
-  if(i.protocolVersion===2){
+  if(i.protocolVersion!==undefined&&i.protocolVersion!==2&&i.protocolVersion!==3)return false;
+  if(i.protocolVersion===3){
+   if(!member(i.stage,['active','completed'])||!timestamp(i.usingAt)||!id(i.contentVersionId)||typeof i.semanticKey!=='string'||!/^[a-z][a-z0-9_]{0,119}$/.test(i.semanticKey))return false;
+  }else if(i.protocolVersion===2){
    if(!member(i.stage,['moving','using'])||(i.stage==='using'?!timestamp(i.usingAt)||Date.parse(i.usingAt)<Date.parse(i.startedAt):i.usingAt!==undefined))return false;
   }else if(i.stage!==undefined||i.usingAt!==undefined||!legacyActivities.includes(i.activity))return false;
  }

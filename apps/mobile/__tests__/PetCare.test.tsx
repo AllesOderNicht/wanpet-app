@@ -19,6 +19,7 @@ test('care dispatches distinct sources and available activities without inventin
  for(const label of ['添一份基础口粮','用一份背包食物','添满清水','清理猫砂盆','邀请它看绘本','邀请它上厕所'])await act(async()=>button(tree,label).props.onPress());
  expect(onCare.mock.calls).toEqual([['feed','basic'],['feed','inventory'],['refill_water','basic'],['clean_toilet','basic']]);
  expect(onInvite.mock.calls).toEqual([['read'],['toilet']]);expect(JSON.stringify(tree.toJSON())).toContain('食盆里还有 1 份');
+ expect(JSON.stringify(tree.toJSON())).toContain('饱腹度');expect(JSON.stringify(tree.toJSON())).toContain('70%');
 });
 test('full bowls, occupied toilet, unavailable activities, busy state and missing records disable their controls',async()=>{
  const full:CatLifeView={...life,intent:{id,activity:'toilet',spot:'toilet',surface:'interior',startedAt:profile.updatedAt,durationSeconds:30},facilities:{...life.facilities!,food:{portions:3,reservedBy:null},water:{portions:3,reservedBy:null}},activities:[{id:'read',label:'看绘本',spot:'reading',available:false,reason:'先安静休息一会儿'}]};
@@ -29,28 +30,8 @@ test('full bowls, occupied toilet, unavailable activities, busy state and missin
  const legacy={...life,body:undefined,facilities:undefined,activities:undefined};await act(async()=>tree.update(<CatLifePage {...props} life={legacy}/>));
  expect(button(tree,'添一份基础口粮').props.disabled).toBe(true);expect(JSON.stringify(tree.toJSON())).toContain('食盆的份数还没更新');expect(JSON.stringify(tree.toJSON())).not.toContain('食盆里还有 0 份');
 });
-test('failed profile save retains the draft and original revision without a success message',async()=>{
- const onSave=jest.fn(async()=>{throw new Error('网络暂时没接上');});const tree=await render(<PetProfilePage profile={profile} busy={false} onSave={onSave} close={()=>{}}/>);
- await act(async()=>field(tree,'宠物昵称').props.onChangeText('小团'));await act(async()=>button(tree,'保存小伙伴资料').props.onPress());
- expect(onSave).toHaveBeenCalledWith(expect.objectContaining({expectedRevision:7,nickname:'小团',temperament:profile.temperament}));
- expect(field(tree,'宠物昵称').props.value).toBe('小团');expect(JSON.stringify(tree.toJSON())).toContain('网络暂时没接上');expect(JSON.stringify(tree.toJSON())).not.toContain('资料已保存');expect(button(tree,'保存小伙伴资料').props.disabled).toBe(false);
-});
-test('newer profile data preserves a dirty draft and explicit reload adopts the new revision',async()=>{
- const props={busy:false,onSave:jest.fn(async()=>{}),close:()=>{}};const tree=await render(<PetProfilePage {...props} profile={profile}/>);await act(async()=>field(tree,'宠物昵称').props.onChangeText('未保存的名字'));
- const latest={...profile,revision:8,nickname:'别处的新名字',description:'新的介绍'};await act(async()=>tree.update(<PetProfilePage {...props} profile={latest}/>));
- expect(field(tree,'宠物昵称').props.value).toBe('未保存的名字');expect(button(tree,'保存小伙伴资料').props.disabled).toBe(true);
- await act(async()=>button(tree,'保存小伙伴资料').props.onPress());expect(props.onSave).not.toHaveBeenCalled();
- await act(async()=>button(tree,'舍弃草稿，载入最新资料').props.onPress());expect(field(tree,'宠物昵称').props.value).toBe('别处的新名字');expect(field(tree,'宠物描述').props.value).toBe('新的介绍');
- await act(async()=>field(tree,'宠物描述').props.onChangeText('再添一句'));await act(async()=>button(tree,'保存小伙伴资料').props.onPress());
- expect(props.onSave).toHaveBeenCalledWith(expect.objectContaining({expectedRevision:8,description:'再添一句'}));
-});
-test('voice and trait edits save only once and report success only after the promise resolves',async()=>{
- let resolve!:()=>void;const onSave=jest.fn(()=>new Promise<void>(done=>{resolve=done;}));const props={busy:false,onSave,close:()=>{}};const tree=await render(<PetProfilePage {...props} profile={profile}/>);
- await act(async()=>field(tree,'宠物昵称').props.onChangeText('小团'));await act(async()=>button(tree,'安静').props.onPress());await act(async()=>button(tree,'好奇心高').props.onPress());
- await act(async()=>button(tree,'保存小伙伴资料').props.onPress());expect(JSON.stringify(tree.toJSON())).not.toContain('资料已保存');expect(button(tree,'正在保存…').props.disabled).toBe(true);
- await act(async()=>button(tree,'正在保存…').props.onPress());expect(onSave).toHaveBeenCalledTimes(1);
- expect(onSave).toHaveBeenCalledWith(expect.objectContaining({expectedRevision:7,voice:'quiet',temperament:{...profile.temperament,curiosity:.8}}));
- await act(async()=>resolve());expect(JSON.stringify(tree.toJSON())).toContain('资料已保存');expect(field(tree,'宠物昵称').props.editable).toBe(false);
- await act(async()=>tree.update(<PetProfilePage {...props} profile={{...profile,revision:8,nickname:'小团',voice:'quiet',temperament:{...profile.temperament,curiosity:.8}}}/>));
- expect(field(tree,'宠物昵称').props.value).toBe('小团');expect(field(tree,'宠物昵称').props.editable).toBe(true);expect(button(tree,'保存小伙伴资料').props.disabled).toBe(true);
+test('profile offers conversation instead of nickname or personality forms',async()=>{
+ const onSave=jest.fn(),onChat=jest.fn();const tree=await render(<PetProfilePage profile={profile} onSave={onSave} onChat={onChat} close={()=>{}}/>);
+ expect(tree.root.findAllByType(TextInput)).toHaveLength(0);expect(JSON.stringify(tree.toJSON())).toContain('小丸');
+ await act(async()=>button(tree,'在聊天里认识它').props.onPress());expect(onChat).toHaveBeenCalledTimes(1);expect(onSave).not.toHaveBeenCalled();
 });

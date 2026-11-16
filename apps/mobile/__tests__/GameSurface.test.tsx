@@ -1,5 +1,6 @@
 import React from 'react';
 import Renderer,{act} from 'react-test-renderer';
+import {Dimensions,View} from 'react-native';
 import {GameSurface} from '../src/game/GameSurface';
 import {startEngine,stopEngine,sendScene,sceneEvents} from '../src/game/engine';
 import type {CatLifeView} from '../../../packages/contracts/src/index';
@@ -159,4 +160,71 @@ test('returning to the original room supersedes an in-flight switch',async()=>{
   await act(async()=>pending.resolve(true));
   expect(sendScene).toHaveBeenLastCalledWith({type:'surface',value:'interior'});
  }finally{await act(async()=>tree.unmount());}
+});
+
+test('startup waits for a post-draw room frame matching the host in physical pixels, even when the pet is away',async()=>{
+ jest.useFakeTimers();const dimensions=jest.spyOn(Dimensions,'get').mockReturnValue({width:390,height:844,scale:3,fontScale:1});
+ const settled=jest.fn(),anchor={type:'pet_anchor',surface:'interior',visible:false,x:.1,y:.2,width:.3,height:.3};
+ const frame={type:'room_frame',surface:'interior',width:390,height:844};
+ let tree!:Renderer.ReactTestRenderer;
+ try{
+  await act(async()=>{tree=Renderer.create(<GameSurface resourcePath="/bundle" surface="interior" active available={false} automatic reduced={false} onStartupSettled={settled} onEvent={jest.fn()}/>);});
+  const host=tree.root.findAllByType(View).find(v=>typeof v.props.onLayout==='function')!;
+  await act(async()=>host.props.onLayout({nativeEvent:{layout:{width:390,height:844}}}));
+  expect(sendScene).toHaveBeenCalledWith({type:'request_frame',surface:'interior',width:1170,height:2532});
+  (sceneEvents as jest.Mock).mockResolvedValueOnce([anchor,frame]);
+  await act(async()=>jest.advanceTimersByTime(250));
+  expect(settled).not.toHaveBeenCalled();
+  await act(async()=>host.props.onLayout({nativeEvent:{layout:{width:844,height:390}}}));
+  (sceneEvents as jest.Mock).mockResolvedValueOnce([{...frame,width:1170,height:2532}]);
+  await act(async()=>jest.advanceTimersByTime(250));
+  expect(settled).not.toHaveBeenCalled();
+  (sceneEvents as jest.Mock).mockResolvedValue([{...frame,width:2532,height:1170}]);
+  await act(async()=>jest.advanceTimersByTime(250));
+  expect(settled).toHaveBeenCalledTimes(1);
+  await act(async()=>jest.advanceTimersByTime(250));
+  expect(settled).toHaveBeenCalledTimes(1);
+ }finally{if(tree)await act(async()=>tree.unmount());dimensions.mockRestore();jest.useRealTimers();}
+});
+test('the room releases the startup loader on native failure or a missing foreground viewport',async()=>{
+ jest.useFakeTimers();const settled=jest.fn();
+ let tree!:Renderer.ReactTestRenderer;
+ const room=(active:boolean)=><GameSurface resourcePath="/bundle" surface="interior" active={active} available automatic reduced={false} onStartupSettled={settled} onEvent={jest.fn()}/>;
+ try{
+  await act(async()=>{tree=Renderer.create(room(false));});
+  await act(async()=>{jest.advanceTimersByTime(11000);});
+  expect(settled).not.toHaveBeenCalled();
+  await act(async()=>tree.update(room(true)));
+  await act(async()=>{jest.advanceTimersByTime(10000);});
+  expect(settled).toHaveBeenCalledTimes(1);expect(JSON.stringify(tree.toJSON())).toContain('小屋暂时无法打开');
+  await act(async()=>{tree.unmount();});settled.mockClear();
+  (startEngine as jest.Mock).mockRejectedValueOnce(new Error('fixture'));
+  await act(async()=>{tree=Renderer.create(room(true));});
+  expect(settled).toHaveBeenCalledTimes(1);expect(JSON.stringify(tree.toJSON())).toContain('小屋暂时无法打开');
+  await act(async()=>tree.unmount());settled.mockClear();
+  (startEngine as jest.Mock).mockReturnValueOnce(new Promise<void>(()=>{}));
+  await act(async()=>{tree=Renderer.create(room(true));});
+  await act(async()=>{jest.advanceTimersByTime(10000);});
+  expect(settled).toHaveBeenCalledTimes(1);expect(JSON.stringify(tree.toJSON())).toContain('小屋暂时无法打开');
+ }finally{if(tree)await act(async()=>tree.unmount());jest.useRealTimers();}
+});
+
+test('late native startup can replace the visible timeout with a genuinely drawn room',async()=>{
+ jest.useFakeTimers();const start=deferred<void>();
+ (startEngine as jest.Mock).mockReturnValue(start.promise);
+ const settled=jest.fn();let tree!:Renderer.ReactTestRenderer;
+ try{
+  await act(async()=>{tree=Renderer.create(<GameSurface resourcePath="/bundle" surface="interior" active available automatic reduced={false} onStartupSettled={settled} onEvent={jest.fn()}/>);});
+  const host=tree.root.findAllByType(View).find(v=>typeof v.props.onLayout==='function')!;
+  await act(async()=>host.props.onLayout({nativeEvent:{layout:{width:390,height:844}}}));
+  await act(async()=>jest.advanceTimersByTime(10000));
+  expect(JSON.stringify(tree.toJSON())).toContain('小屋暂时无法打开');
+  await act(async()=>start.resolve());
+  const command=(sendScene as jest.Mock).mock.calls.map(([value])=>value).find(item=>item.type==='request_frame');
+  expect(command).toBeDefined();
+  (sceneEvents as jest.Mock).mockResolvedValueOnce([{...command,type:'room_frame'}]);
+  await act(async()=>jest.advanceTimersByTime(250));
+  expect(JSON.stringify(tree.toJSON())).not.toContain('小屋暂时无法打开');
+  expect(settled).toHaveBeenCalledTimes(1);
+ }finally{if(tree)await act(async()=>tree.unmount());jest.useRealTimers();}
 });

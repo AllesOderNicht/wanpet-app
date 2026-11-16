@@ -14,3 +14,6 @@ jest.mock('../src/components/GlassSurface',()=>({
  GlassIcon:require('react-native').View,
 }));
 jest.mock('react-native-image-picker',()=>({launchCamera:jest.fn(async()=>({didCancel:true})),launchImageLibrary:jest.fn(async()=>({didCancel:true}))}));
+
+// RN's default AppState mock uses a function here; mounted screens run in an active app.
+beforeEach(()=>{require('react-native').AppState.currentState='active';});

@@ -52,6 +52,16 @@ __pycache__/
 !/assets/**/*.json
 !/assets/**/*.txt
 !/assets/**/*.md
+!/assets/godot/loft/room-washi-v2.png
+!/assets/ui/doodle/LICENSE
+!/assets/ui/doodle/*.png
+!/assets/ui/washi-v2/*.png
+!/assets/weather/*.png
+!/assets/ui/chat-pet-idle/*.png
+!/assets/ui/chat-pet-gifs/*.gif
+!/assets/ui/chat-pet-gifs/posters/*.png
+!/assets/ui/loading/pet-parade.gif
+!/assets/ui/loading/pet-parade-poster.png
 !/assets/characters/calico/calico-character-reference-v1.png
 !/assets/exports/items/bento-v1.webp
 !/assets/exports/items/biscuit-v1.webp

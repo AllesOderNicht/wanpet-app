@@ -109,6 +109,9 @@ android {
     buildTypes {
         debug {
             signingConfig signingConfigs.debug
+            if (providers.gradleProperty("wanpetQa").getOrElse("false") == "true") {
+                applicationIdSuffix ".companion.qa"
+            }
         }
         release {
             // Caution! In production, you need to generate your own keystore file.
@@ -125,6 +128,8 @@ dependencies {
     testImplementation("com.squareup.okhttp3:mockwebserver:4.9.2")
     // The version of react-native is set by the React Native Gradle Plugin
     implementation("com.facebook.react:react-android")
+    // Match the Fresco version shipped by React Native 0.81.
+    implementation("com.facebook.fresco:animated-gif:3.6.0")
 
     if (hermesEnabled.toBoolean()) {
         implementation("com.facebook.react:hermes-android")

@@ -9,6 +9,7 @@ if(!run(binary,['--headless','--version']).startsWith('4.5.1.'))throw new Error(
 run(process.execPath,['scripts/prepare-rn-game.mjs']);
 run(binary,['--headless','--path','.tools/rn-game','--editor','--import','--quit']);
 run(binary,['--headless','--path','.tools/rn-game','--script','res://tests/rn_bridge.gd']);
+run(binary,['--headless','--path','.tools/rn-game','--script','res://tests/rn_input.gd']);
 run(binary,['--headless','--path','.tools/rn-game','--script','res://tests/cat_life.gd']);
 run(binary,['--headless','--path','.tools/rn-game','--script','res://tests/loft_table.gd']);
 run(binary,['--headless','--path','.tools/rn-game','--export-pack','RN Scene','../../apps/mobile/ios/WanpetMobile/wanpet.pck']);

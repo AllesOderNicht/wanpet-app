@@ -16,6 +16,12 @@ model Account {
   requests IdempotencyRecord[]
   media MediaAsset[]
   imageJobs ImageJob[]
+  environment EnvironmentPreference?
+  memoryState AccountMemoryState?
+  importantMemories MemoryEntry[]
+  companionStates PetState[]
+  behaviorRuns BehaviorRun[]
+  generationJobs GenerationJob[]
 }
 model Session {
   id String @id @default(uuid()) @db.Uuid
@@ -34,7 +40,8 @@ model Player {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
   account Account @relation(fields: [accountId], references: [id], onDelete: Restrict)
-  pet Pet?
+  pets Pet[]
+  activePetId String? @db.Uuid
   inventory Inventory[]
   grant StarterGrant?
   trips Trip[]
@@ -42,13 +49,24 @@ model Player {
 }
 model Pet {
   id String @id @default(uuid()) @db.Uuid
-  playerId String @unique @db.Uuid
+  playerId String @db.Uuid
   speciesId String
   nickname String
   player Player @relation(fields: [playerId], references: [id], onDelete: Restrict)
   life PetLife?
   chat ChatRoom?
   profile PetProfile?
+  companion PetState?
+  appearances AppearanceVersion[]
+  capabilities PetCapability[]
+  executions ActionExecution[]
+  hourPlans BehaviorHourPlan[]
+  behaviorRuns BehaviorRun[]
+  importantMemories MemoryEntry[]
+  generationJobs GenerationJob[]
+  trips Trip[]
+  @@index([playerId])
+  @@unique([id, playerId])
 }
 
 model PetProfile {
@@ -65,6 +83,9 @@ model ChatRoom {
   petId String @id @db.Uuid
   epoch Int @default(0)
   needsReindex Boolean @default(false)
+  utteranceRevision Int @default(0)
+  latestUtteranceId String? @db.Uuid
+  latestUtterance ChatTurn? @relation("LatestUtterance", fields: [petId, latestUtteranceId], references: [petId, id], onDelete: Restrict)
   pet Pet @relation(fields: [petId], references: [id], onDelete: Restrict)
   turns ChatTurn[]
   memories LongMemory[]
@@ -73,7 +94,11 @@ model ChatRoom {
 model ChatTurn {
   id String @id @default(uuid()) @db.Uuid
   petId String @db.Uuid
-  sessionId String @db.Uuid
+  sessionId String? @db.Uuid
+  origin String @default("user")
+  utteranceMode String?
+  utteranceRunId String? @unique @db.Uuid
+  handledAt DateTime? @db.Timestamptz(3)
   surface String @default("interior")
   epoch Int
   userText String
@@ -83,10 +108,15 @@ model ChatTurn {
   attempt Int @default(1)
   hidden Boolean @default(false)
   invitation Json?
-  memoryStatus String @default("pending")
+  memoryStatus String @default("ready")
+  memoryRevision Int @default(0)
+  memoryEpoch Int @default(0)
+  memorySuppressed Boolean @default(false)
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   updatedAt DateTime @default(now()) @updatedAt @db.Timestamptz(3)
   room ChatRoom @relation(fields: [petId], references: [petId], onDelete: Restrict)
+  latestInRooms ChatRoom[] @relation("LatestUtterance")
+  utteranceJob PetUtteranceJob? @relation(fields: [utteranceRunId], references: [runId], onDelete: Restrict)
   events ChatEvent[]
   memoryTask MemoryTask?
   imageRoll Int @default(100)
@@ -94,6 +124,7 @@ model ChatTurn {
   media MediaAsset[]
   imageJob ImageJob?
   @@index([petId, createdAt])
+  @@unique([petId, id])
 }
 
 model ChatEvent {
@@ -183,6 +214,7 @@ model IdempotencyRecord {
 model Trip {
   id String @id @default(uuid()) @db.Uuid
   playerId String @db.Uuid
+  petId String? @db.Uuid
   configVersion String
   destinationId String
   loadout Json
@@ -192,6 +224,7 @@ model Trip {
   claimedAt DateTime? @db.Timestamptz(3)
   claimResponse Json?
   player Player @relation(fields: [playerId], references: [id], onDelete: Restrict)
+  pet Pet? @relation(fields: [petId], references: [id], onDelete: Restrict)
   ledger TripLedger[]
   imageJob ImageJob?
   @@index([playerId, startedAt])
@@ -253,6 +286,8 @@ model ImageJob {
   origin String
   status String @default("queued")
   prompt String
+  width Int @default(2048)
+  height Int @default(2048)
   referenceIds String[] @default([])
   destination String?
   appearance String?
@@ -297,4 +332,386 @@ model ImageGift {
   day String @db.VarChar(10)
   turnId String @unique @db.Uuid
   @@id([petId, day])
+}
+
+model EnvironmentPreference {
+  accountId String @id @db.Uuid
+  revision Int @default(0)
+  consentRevision Int @default(0)
+  consent String @default("unset")
+  timezone String @default("UTC") @db.VarChar(80)
+  cityId String?
+  cityLabel String?
+  latitude Float?
+  longitude Float?
+  updatedAt DateTime @default(now()) @db.Timestamptz(3)
+  account Account @relation(fields: [accountId], references: [id], onDelete: Restrict)
+}
+model CityWeather {
+  cityId String @id
+  payload Json
+  fetchedAt DateTime @db.Timestamptz(3)
+}
+model PetState {
+  petId String @id @db.Uuid
+  accountId String @db.Uuid
+  revision Int @default(1)
+  state Json
+  appearanceVersionId String @db.Uuid
+  capabilityVersion Int @default(1)
+  executionId String? @unique @db.Uuid
+  decisionOwner String? @db.Uuid
+  decisionUntil DateTime? @db.Timestamptz(3)
+  fencingToken Int @default(0)
+  enabled Boolean @default(true)
+  nextDecisionAt DateTime @default(dbgenerated("(now() + interval '20 minutes')")) @db.Timestamptz(3)
+  scheduleToken Int @default(0)
+  scheduleLeaseUntil DateTime? @db.Timestamptz(3)
+  updatedAt DateTime @default(now()) @db.Timestamptz(3)
+  pet Pet @relation(fields: [petId], references: [id], onDelete: Restrict)
+  account Account @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  appearance AppearanceVersion @relation(fields: [appearanceVersionId], references: [id], onDelete: Restrict)
+  execution ActionExecution? @relation(fields: [executionId], references: [id], onDelete: Restrict)
+  @@unique([petId, accountId])
+  @@index([enabled, nextDecisionAt])
+}
+
+model ChatExpressionState {
+  petId String @id @db.Uuid
+  accountId String @db.Uuid
+  sessionId String @db.Uuid
+  turnId String @db.Uuid
+  appearanceVersionId String @db.Uuid
+  epoch Int
+  status String @default("ready")
+  revision Int @default(1)
+  key String @default("calm")
+  label String @default("安静陪伴")
+  expressionId String? @db.Uuid
+  error String?
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @default(now()) @updatedAt @db.Timestamptz(3)
+  @@index([status, updatedAt])
+}
+
+model ChatExpressionDecision {
+  turnId String @id @db.Uuid
+  petId String @db.Uuid
+  accountId String @db.Uuid
+  sessionId String @db.Uuid
+  appearanceVersionId String @db.Uuid
+  epoch Int
+  status String @default("queued")
+  attempts Int @default(0)
+  nextAt DateTime @default(now()) @db.Timestamptz(3)
+  choice String?
+  error String?
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @default(now()) @updatedAt @db.Timestamptz(3)
+  @@index([status, nextAt])
+}
+
+model ChatExpression {
+  id String @id @default(uuid()) @db.Uuid
+  accountId String @db.Uuid
+  petId String @db.Uuid
+  appearanceVersionId String @db.Uuid
+  createdByTurnId String @db.Uuid
+  sessionId String @db.Uuid
+  epoch Int
+  key String
+  label String
+  status String @default("queued")
+  frameIds String[] @default([])
+  frameDurationsMs Int[] @default([])
+  quotaDay String @db.VarChar(10)
+  sourceUrl String?
+  error String?
+  submittedAt DateTime? @db.Timestamptz(3)
+  amountFen Int @default(0)
+  budgetDay String? @db.VarChar(10)
+  chargeStatus String @default("none")
+  deletedAt DateTime? @db.Timestamptz(3)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @default(now()) @updatedAt @db.Timestamptz(3)
+  @@unique([id, petId, appearanceVersionId])
+  @@index([petId, appearanceVersionId, key, status])
+  @@index([petId, quotaDay])
+  @@index([status, updatedAt])
+}
+model AppearanceVersion {
+  id String @id @default(uuid()) @db.Uuid
+  petId String @db.Uuid
+  version Int @default(1)
+  referenceHash String @db.Char(64)
+  status String @default("active")
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  pet Pet @relation(fields: [petId], references: [id], onDelete: Restrict)
+  states PetState[]
+  capabilities PetCapability[]
+  versions ContentVersion[]
+  jobs GenerationJob[]
+  @@unique([petId, version])
+  @@unique([id, petId])
+}
+model ContentVersion {
+  id String @id @default(uuid()) @db.Uuid
+  appearanceVersionId String @db.Uuid
+  semanticKey String @db.VarChar(120)
+  kind String
+  label String @db.VarChar(80)
+  manifest Json
+  status String @default("ready")
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  appearance AppearanceVersion @relation(fields: [appearanceVersionId], references: [id], onDelete: Restrict)
+  capabilities PetCapability[]
+  artifacts AssetArtifact[]
+  executions ActionExecution[]
+  @@index([appearanceVersionId, semanticKey, status])
+  @@unique([id, appearanceVersionId])
+}
+model AssetArtifact {
+  id String @id @default(uuid()) @db.Uuid
+  contentVersionId String @db.Uuid
+  sha256 String @db.Char(64)
+  bytes Int
+  width Int
+  height Int
+  content ContentVersion @relation(fields: [contentVersionId], references: [id], onDelete: Restrict)
+}
+model PetCapability {
+  petId String @db.Uuid
+  appearanceVersionId String @db.Uuid
+  contentVersionId String @db.Uuid
+  enabled Boolean @default(true)
+  pet Pet @relation(fields: [petId], references: [id], onDelete: Restrict)
+  appearance AppearanceVersion @relation(fields: [appearanceVersionId], references: [id], onDelete: Restrict)
+  content ContentVersion @relation(fields: [contentVersionId], references: [id], onDelete: Restrict)
+  @@id([petId, contentVersionId])
+}
+model ActionExecution {
+  id String @id @default(uuid()) @db.Uuid
+  petId String @db.Uuid
+  contentVersionId String @db.Uuid
+  runId String? @db.Uuid
+  status String @default("active")
+  startedAt DateTime @db.Timestamptz(3)
+  endsAt DateTime @db.Timestamptz(3)
+  completedAt DateTime? @db.Timestamptz(3)
+  stateVersion Int
+  pet Pet @relation(fields: [petId], references: [id], onDelete: Restrict)
+  content ContentVersion @relation(fields: [contentVersionId], references: [id], onDelete: Restrict)
+  state PetState?
+  effects ActionEffectLedger[]
+  @@index([status, endsAt])
+}
+model ActionEffectLedger {
+  executionId String @db.Uuid
+  phase String
+  effect Json
+  execution ActionExecution @relation(fields: [executionId], references: [id], onDelete: Restrict)
+  @@id([executionId, phase])
+}
+model BehaviorHourPlan {
+  id String @id @default(uuid()) @db.Uuid
+  petId String @db.Uuid
+  hourStartUtc DateTime @db.Timestamptz(3)
+  count Int
+  dispatched Int @default(0)
+  partial Boolean @default(false)
+  algorithmVersion String @default("utc-strata-v1")
+  pet Pet @relation(fields: [petId], references: [id], onDelete: Restrict)
+  slots BehaviorScheduleSlot[]
+  @@unique([petId, hourStartUtc])
+}
+model BehaviorScheduleSlot {
+  id String @id @default(uuid()) @db.Uuid
+  planId String @db.Uuid
+  ordinal Int
+  plannedAt DateTime @db.Timestamptz(3)
+  expiresAt DateTime @db.Timestamptz(3)
+  status String @default("pending")
+  leaseOwner String? @db.Uuid
+  leaseUntil DateTime? @db.Timestamptz(3)
+  fencingToken Int @default(0)
+  plan BehaviorHourPlan @relation(fields: [planId], references: [id], onDelete: Restrict)
+  run BehaviorRun?
+  @@unique([planId, ordinal])
+  @@index([status, plannedAt])
+}
+model BehaviorRun {
+  id String @id @default(uuid()) @db.Uuid
+  accountId String @db.Uuid
+  petId String @db.Uuid
+  source String
+  sourceKey String @db.VarChar(200)
+  slotId String? @unique @db.Uuid
+  turnId String? @db.Uuid
+  requestHash String @db.Char(64)
+  status String @default("pending")
+  result Json?
+  context Json?
+  request Json?
+  response Json?
+  steps Json?
+  startedAt DateTime @default(now()) @db.Timestamptz(3)
+  finishedAt DateTime? @db.Timestamptz(3)
+  traceExpiresAt DateTime? @db.Timestamptz(3)
+  timezone String @db.VarChar(80)
+  localDate String @db.VarChar(10)
+  account Account @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  pet Pet @relation(fields: [petId], references: [id], onDelete: Restrict)
+  slot BehaviorScheduleSlot? @relation(fields: [slotId], references: [id], onDelete: Restrict)
+  receipts RenderReceipt[]
+  utteranceJob PetUtteranceJob?
+  @@unique([accountId, sourceKey])
+  @@index([petId, startedAt])
+  @@index([traceExpiresAt])
+}
+model PetUtteranceJob {
+  runId String @id @db.Uuid
+  mode String
+  status String @default("queued")
+  context Json?
+  leaseOwner String? @db.Uuid
+  leaseUntil DateTime? @db.Timestamptz(3)
+  startedAt DateTime? @db.Timestamptz(3)
+  finishedAt DateTime? @db.Timestamptz(3)
+  error String?
+  usage Json?
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  run BehaviorRun @relation(fields: [runId], references: [id], onDelete: Restrict)
+  chatTurn ChatTurn?
+  @@index([status, createdAt])
+}
+model RenderReceipt {
+  id String @id @default(uuid()) @db.Uuid
+  runId String @db.Uuid
+  deviceSessionId String @db.VarChar(120)
+  executionId String @db.Uuid
+  contentVersionId String @db.Uuid
+  stateVersion Int
+  kind String
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  run BehaviorRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+  @@unique([runId, deviceSessionId, kind])
+}
+model LifeEvent {
+  id String @id @default(uuid()) @db.Uuid
+  accountId String @db.Uuid
+  petId String @db.Uuid
+  eventKey String @unique
+  kind String
+  text String
+  timezone String @db.VarChar(80)
+  localDate String @db.VarChar(10)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  @@index([accountId, petId, createdAt])
+}
+model AccountMemoryState {
+  accountId String @id @db.Uuid
+  memoryRevision Int @default(0)
+  memoryEpoch Int @default(0)
+  preferredAddress String? @db.VarChar(80)
+  account Account @relation(fields: [accountId], references: [id], onDelete: Restrict)
+}
+model MemoryEntry {
+  id String @id @default(uuid()) @db.Uuid
+  accountId String @db.Uuid
+  petId String? @db.Uuid
+  scope String
+  scopeOwnerKey String
+  kind String
+  canonicalKey String @db.VarChar(180)
+  text String @db.VarChar(1000)
+  sourceTurnId String? @db.Uuid
+  status String @default("active")
+  revision Int @default(1)
+  updatedAt DateTime @default(now()) @db.Timestamptz(3)
+  account Account @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  pet Pet? @relation(fields: [petId], references: [id], onDelete: Restrict)
+  relations MemoryRelation[]
+  proposals ProfileChangeProposal[]
+  @@index([accountId, scopeOwnerKey, status])
+}
+model MemoryEntity {
+  id String @id @default(uuid()) @db.Uuid
+  accountId String @db.Uuid
+  scopeOwnerKey String
+  entityType String
+  canonicalName String @db.VarChar(160)
+  @@unique([id, accountId])
+}
+model MemoryRelation {
+  id String @id @default(uuid()) @db.Uuid
+  accountId String @db.Uuid
+  petId String @db.Uuid
+  subjectId String @db.Uuid
+  predicate String @db.VarChar(80)
+  objectId String @db.Uuid
+  evidenceMemoryId String @db.Uuid
+  status String @default("confirmed")
+  revision Int @default(1)
+  validFrom DateTime @default(now()) @db.Timestamptz(3)
+  validTo DateTime? @db.Timestamptz(3)
+  evidence MemoryEntry @relation(fields: [evidenceMemoryId], references: [id], onDelete: Restrict)
+  @@unique([petId, subjectId, predicate, objectId])
+}
+model ProfileChangeProposal {
+  id String @id @default(uuid()) @db.Uuid
+  petId String @db.Uuid
+  traitKey String
+  delta Float
+  evidenceMemoryId String @db.Uuid
+  localDate String @db.VarChar(10)
+  status String @default("pending")
+  appliedAt DateTime? @db.Timestamptz(3)
+  evidence MemoryEntry @relation(fields: [evidenceMemoryId], references: [id], onDelete: Restrict)
+  @@unique([petId, traitKey, evidenceMemoryId])
+}
+model GenerationJob {
+  id String @id @default(uuid()) @db.Uuid
+  accountId String @db.Uuid
+  petId String @db.Uuid
+  appearanceVersionId String @db.Uuid
+  createdByTurnId String @db.Uuid
+  kind String
+  description String @db.VarChar(1000)
+  semanticKey String @db.VarChar(120)
+  dedupeKey String @db.Char(64)
+  workflowVersion String @default("held-pose-v1")
+  status String @default("queued")
+  error String?
+  outputContentVersionId String? @db.Uuid
+  sourceUrl String?
+  sourceHash String? @db.Char(64)
+  reservedFen Int @default(0)
+  budgetDay String? @db.VarChar(10)
+  submittedAt DateTime? @db.Timestamptz(3)
+  chargedFen Int?
+  nextAt DateTime @default(now()) @db.Timestamptz(3)
+  deadlineAt DateTime @db.Timestamptz(3)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @default(now()) @db.Timestamptz(3)
+  account Account @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  pet Pet @relation(fields: [petId], references: [id], onDelete: Restrict)
+  appearance AppearanceVersion @relation(fields: [appearanceVersionId], references: [id], onDelete: Restrict)
+  @@unique([accountId, dedupeKey])
+  @@index([status, nextAt])
+}
+model GenerationBudget {
+  scope String
+  day String @db.VarChar(10)
+  reservedFen Int @default(0)
+  spentFen Int @default(0)
+  @@id([scope, day])
+}
+model CompanionToolCall {
+  turnId String @db.Uuid
+  callId String @db.VarChar(160)
+  name String
+  requestHash String @db.Char(64)
+  result Json
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  @@id([turnId, callId])
 }

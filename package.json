@@ -38,7 +38,9 @@
     "mobile:prepare-game": "node scripts/build-rn-game.mjs",
     "mobile:typecheck": "npm run typecheck -w @wanpet/mobile",
     "mobile:test": "npm run test:session -w @wanpet/mobile && npm test -w @wanpet/mobile -- --runInBand",
-    "loft:preview": "node scripts/preview-loft.mjs"
+    "loft:preview": "node scripts/preview-loft.mjs",
+    "dev:life-worker": "npm run build:backend && node --env-file=.env apps/server/dist/life-worker.js",
+    "companion:operator": "node --env-file=.env scripts/companion-operator.mjs"
   },
   "overrides": {
     "@prisma/config": {

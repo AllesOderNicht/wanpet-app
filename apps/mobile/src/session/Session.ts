@@ -1,10 +1,18 @@
-import type {AuthResponse, PlayerSnapshot, RewardLine, CatLifeView, CatLifeRequest, PetProfileView, PetProfileRequest, PetCareRequest} from '../../../../packages/contracts/src/index';
+import type {AuthResponse, PlayerSnapshot, RewardLine, CatLifeView, CatLifeRequest, PetProfileView, PetProfileRequest, PetCareRequest,CatSurface,ChatStreamState} from '../../../../packages/contracts/src/index';
+import {CHAT_FACE_HEADER, CHAT_FACE_VERSION} from '../../../../packages/contracts/src/index';
 import * as wire from './wire';
+import * as companionWire from './companion-wire';
+import type {CompanionSnapshot,EnvironmentRequest,EnvironmentView,ContentManifest,LatestUtterance} from '../../../../packages/contracts/src/index';
+import {ChatTurnWatcher,ChatStreamRegistry,type ChatStreamTransport,type ChatWatchCallbacks,type ChatDiagnostic} from './chat-stream';
+import * as chatWire from './chat-wire';
+type UtteranceAck={accountId:string;petId:string;id:string;key:string};
 export type Pending = {accountId: string; operation: 'initialize' | 'start' | 'claim'; path: string; body: Record<string, unknown>; key: string};
 export type SessionState = {
   account: AuthResponse['account'] | null; snapshot: PlayerSnapshot | null; pending: Pending | 'invalid' | null;
   busy: boolean; online: boolean; error: string | null; rewards: RewardLine[]; life?: CatLifeView | null;
   restoring: boolean; restorePending: boolean;
+  utteranceState?:LatestUtterance|null;
+  companion?:CompanionSnapshot|null; contentPaths?:string[]; contentLoading?:boolean; contentError?:boolean; environmentPending?:boolean;
   chatPending?: boolean; lastClaimTripId?: string; petPending?: boolean; petBusy?: boolean; petError?: string | null; profile?: PetProfileView | null;
 };
 export interface Journal {read(key: string): Promise<string | null>; write(key: string, value: string): Promise<void>; remove(key: string): Promise<void>}
@@ -14,6 +22,7 @@ export class Session {
   private token = '';
   private generation = 0;
   private refreshing = false;
+  private refreshQueued = false;
   private acceptedAt = 0;
   private listeners = new Set<() => void>();
   private lifeQueue: Promise<void> = Promise.resolve();
@@ -21,8 +30,20 @@ export class Session {
   private chatWriting = false;
   private credentialQueue: Promise<void> = Promise.resolve();
   private restoration: Promise<void> | null = null;
-  constructor(private options: {baseURL: string; development: boolean; journal: Journal; credentials: Journal; key: () => string; now: () => number; fetch: typeof fetch}) {
+  private utteranceQueue:Promise<void>=Promise.resolve();
+  private utteranceRefreshing=false;
+  private handledUtterances=new Set<string>();
+  private queuedUtteranceAcks=new Set<string>();
+  private readonly chatStreams:ChatStreamRegistry;
+  constructor(private options: {baseURL: string; development: boolean; journal: Journal; credentials: Journal; key: () => string; now: () => number; fetch: typeof fetch; chatStream?:ChatStreamTransport; chatDiagnostic?:(value:ChatDiagnostic)=>void; saveImage?:(imageId:string,token:string)=>Promise<void>; cacheAsset?:(url:string,token:string,accountId:string,version:string,hash:string,bytes:number)=>Promise<string>}) {
     if (!wire.endpointAllowed(options.baseURL, options.development)) throw new Error('INVALID_ENDPOINT');
+    this.chatStreams=new ChatStreamRegistry((id,callbacks,seed,minimumAttempt)=>{
+      if(!this.state.account||!this.state.snapshot||!this.token)throw new Error('UNAUTHENTICATED');
+      if(!this.options.chatStream)throw new Error('CHAT_STREAM_UNAVAILABLE');
+      const epoch=this.generation,accountId=this.state.account.id,petId=this.state.snapshot.pet.id;
+      const watcher=new ChatTurnWatcher({transport:this.options.chatStream,turnId:id,token:this.token,key:this.options.key,seed,minimumAttempt,
+        current:()=>epoch===this.generation&&this.state.account?.id===accountId&&this.state.snapshot?.pet.id===petId,expire:()=>this.expire('UNAUTHENTICATED'),callbacks});return watcher.stop;
+    },value=>{try{if(this.options.chatDiagnostic)this.options.chatDiagnostic(value);else console.info('[wanpet.chat.stream]',JSON.stringify(value));}catch{/* Diagnostics never control delivery. */}});
   }
   subscribe = (listener: () => void) => {this.listeners.add(listener); return () => {this.listeners.delete(listener);};};
   getSnapshot = () => this.state;
@@ -34,7 +55,10 @@ export class Session {
     try {
       const headers: Record<string,string> = {Accept: 'application/json'};
       if (body !== undefined) headers['Content-Type'] = 'application/json';
-      if (authenticated && this.token) headers.Authorization = `Bearer ${this.token}`;
+      if (authenticated && this.token) {
+        headers.Authorization = `Bearer ${this.token}`;
+        if (method === 'GET' && /^\/me\/pet\/chat(?:[/?]|$)/.test(path)) headers[CHAT_FACE_HEADER] = CHAT_FACE_VERSION;
+      }
       if (key) headers['Idempotency-Key'] = key;
       // The native transport adapter must enforce this redirect policy; RN fetch alone does not guarantee it.
       const init: RequestInit & {redirect: 'error'} = {method, headers, body: body === undefined ? undefined : JSON.stringify(body), signal: controller.signal, redirect: 'error'};
@@ -83,6 +107,7 @@ export class Session {
   }
   private async restoreStored() {
     if (this.state.account) return;
+    this.closeChatStreams();
     const epoch = ++this.generation;
     this.set({restoring: true, restorePending: false, error: null});
     try {
@@ -106,6 +131,7 @@ export class Session {
   }
   async authenticate(email: string, password: string, registration = false, username?: string) {
     if (this.state.busy) return false;
+    this.closeChatStreams();
     const epoch = ++this.generation; this.set({busy: true, restoring: false, restorePending: false, error: null});
     const body = registration ? {email, username, password} : {email, password};
     const result = await this.request(registration ? '/auth/register' : '/auth/login', 'POST', body, undefined, false);
@@ -125,7 +151,8 @@ export class Session {
     return true;
   }
   private async openAccount(account: AuthResponse['account'], epoch: number) {
-    this.set({account, snapshot: null, pending: null, online: true, restoring: false, restorePending: false, rewards: [], lastClaimTripId: undefined, life: null, chatPending: false, petPending: false, petBusy: false, petError: null, profile: null});
+    this.companionBusy=false;this.clockBase=0;this.companionRtt=Infinity;this.deviceSessionId='';
+    this.set({account, snapshot: null, pending: null, online: true, restoring: false, restorePending: false, rewards: [], lastClaimTripId: undefined, life: null, companion:null, utteranceState:null, contentPaths:[], contentLoading:false, contentError:false, environmentPending:false, chatPending: false, petPending: false, petBusy: false, petError: null, profile: null});
     const pending = await this.readPending();
     if (epoch !== this.generation) return false;
     this.set({busy: false, pending, error: pending === 'invalid' ? 'STORAGE' : null});
@@ -135,24 +162,32 @@ export class Session {
     catch {if(epoch===this.generation)this.set({petPending:true,petError:'STORAGE'});}
   }
   async refresh(initialize = false) {
-    if (!this.token || this.refreshing) return;
+    if (!this.token) return;
+    if (this.refreshing) { this.refreshQueued = true; return; }
     this.refreshing = true; const epoch = this.generation;
     const result = await this.request('/me/snapshot');
     if (epoch !== this.generation) return;
     this.refreshing = false;
-    if (result.code === 'PLAYER_NOT_INITIALIZED' && initialize) {
-      if (!this.state.pending) await this.mutate('initialize', '/me/initialize', {});
-      else if (this.state.pending !== 'invalid' && this.state.pending.operation === 'initialize') await this.retryPending();
-      return;
-    }
-    if (result.code || !this.ownedSnapshot(result.body)) {
-      if (result.status === 401) {await this.expire('UNAUTHENTICATED'); return;}
-      this.set({online: false, error: result.code ?? 'INVALID_RESPONSE'});
-    } else {
-      this.accept(result.body);
-      // A successful read resolves a read outage, but not an unknown write outcome.
-      const recovered = this.state.error === 'NETWORK' && !this.state.pending;
-      this.set({online: true, ...(recovered ? {error: null} : {})});
+    const trailing = this.refreshQueued; this.refreshQueued = false;
+    try {
+      if (result.code === 'PLAYER_NOT_INITIALIZED' && initialize) {
+        if (!this.state.pending) await this.mutate('initialize', '/me/initialize', {});
+        else if (this.state.pending !== 'invalid' && this.state.pending.operation === 'initialize') await this.retryPending();
+        return;
+      }
+      if (result.code || !this.ownedSnapshot(result.body)) {
+        if (result.status === 401) {await this.expire('UNAUTHENTICATED'); return;}
+        this.set({online: false, error: result.code ?? 'INVALID_RESPONSE'});
+      } else {
+        this.accept(result.body);
+        // A successful read resolves a read outage, but not an unknown write outcome.
+        const recovered = this.state.error === 'NETWORK' && !this.state.pending;
+        this.set({online: true, ...(recovered ? {error: null} : {})});
+        await this.refreshCompanion();
+      }
+    } finally {
+      // A chat tool may commit after the in-flight read started. Coalesce requests, never drop that newer read.
+      if (trailing && epoch === this.generation) await this.refresh();
     }
   }
   private async mutate(operation: Pending['operation'], path: string, body: Record<string, unknown>) {
@@ -212,12 +247,14 @@ export class Session {
   }
   async logout() {
     if (this.state.busy) return;
+    this.closeChatStreams();
     this.set({busy: true}); const epoch = this.generation; await this.request('/auth/logout','POST',{});
     if (epoch !== this.generation) return;
     this.set({busy: false});
     await this.expire();
   }
   advanceLife(input: Omit<CatLifeRequest,'expectedRevision'>): Promise<void> {
+    if(this.state.companion)return this.refreshCompanion();
     if(!this.token||!this.state.snapshot||this.lifeQueued>=8)return Promise.resolve();
     const epoch=this.generation;this.lifeQueued++;
     const task=this.lifeQueue.then(async()=>{
@@ -261,26 +298,153 @@ export class Session {
     const result=await this.request(path);if(epoch!==this.generation)throw new Error('ACCOUNT_CHANGED');
     if(result.status===401)await this.expire();if(result.code)throw new Error(result.code);return result.body;
   }
+  private utteranceJournal(accountId:string){return JSON.stringify([this.options.baseURL,accountId,'utterance-acks-v1']);}
+  private utteranceTask(work:()=>Promise<void>){const task=this.utteranceQueue.then(work);this.utteranceQueue=task.catch(()=>{});return task;}
+  private async readUtteranceAcks(accountId:string):Promise<UtteranceAck[]>{
+    const raw=await this.options.journal.read(this.utteranceJournal(accountId));if(raw===null)return [];
+    const items:unknown=JSON.parse(raw),id=/^[a-f0-9-]{36}$/;
+    if(!Array.isArray(items)||items.length>1000||!items.every(v=>wire.record(v)&&v.accountId===accountId&&typeof v.petId==='string'&&id.test(v.petId)&&typeof v.id==='string'&&id.test(v.id)&&typeof v.key==='string'&&/^[A-Za-z0-9_-]{16,128}$/.test(v.key)))throw new Error('STORAGE');
+    return items as UtteranceAck[];
+  }
+  private acceptUtterance(value:LatestUtterance){
+    if(value.petId!==this.state.snapshot?.pet.id||value.revision<(this.state.utteranceState?.revision??-1))return;
+    const item=value.utterance;
+    this.set({utteranceState:item&&this.handledUtterances.has(`${this.state.account?.id}:${value.petId}:${item.id}`)?{...value,utterance:null}:value});
+  }
+  private async flushUtteranceAcks(accountId:string,epoch:number){
+    const items=await this.readUtteranceAcks(accountId);
+    if(epoch!==this.generation)return;
+    for(const item of items)this.handledUtterances.add(`${accountId}:${item.petId}:${item.id}`);
+    for(let count=0;items.length&&count<30;count++){
+      if(epoch!==this.generation)return;const item=items[0];
+      const result=await this.request(`/me/pets/${item.petId}/utterances/${item.id}/acknowledge`,'POST',{},item.key);
+      if(epoch!==this.generation)return;
+      if(result.status===401){await this.expire('UNAUTHENTICATED');return;}
+      if(result.code&&result.status!==404)return;
+      if(!result.code){if(!companionWire.latestUtterance(result.body)||result.body.petId!==item.petId)return;this.acceptUtterance(result.body);}
+      items.shift();await this.options.journal.write(this.utteranceJournal(accountId),JSON.stringify(items));
+    }
+  }
+  async refreshUtterance(){
+    const accountId=this.state.account?.id,petId=this.state.snapshot?.pet.id,epoch=this.generation;
+    if(!accountId||!petId||!this.token||this.utteranceRefreshing)return;this.utteranceRefreshing=true;
+    try{
+      await this.utteranceTask(()=>this.flushUtteranceAcks(accountId,epoch));if(epoch!==this.generation)return;
+      const result=await this.request(`/me/pets/${petId}/utterances/latest`);
+      if(epoch!==this.generation||this.state.snapshot?.pet.id!==petId)return;
+      if(result.status===401){await this.expire('UNAUTHENTICATED');return;}
+      if(!result.code&&companionWire.latestUtterance(result.body)&&result.body.petId===petId)this.acceptUtterance(result.body);
+    }catch{if(epoch===this.generation)this.set({error:'STORAGE'});}finally{this.utteranceRefreshing=false;}
+  }
+  async acknowledgeUtterance(id:string){
+    const accountId=this.state.account?.id,petId=this.state.snapshot?.pet.id,epoch=this.generation;
+    if(!accountId||!petId||!this.token||!/^[a-f0-9-]{36}$/.test(id))return;
+    const marker=`${accountId}:${petId}:${id}`;if(this.queuedUtteranceAcks.has(marker))return;this.queuedUtteranceAcks.add(marker);
+    try{await this.utteranceTask(async()=>{
+      if(epoch!==this.generation)return;const items=await this.readUtteranceAcks(accountId);if(epoch!==this.generation)return;
+      if(!items.some(item=>item.petId===petId&&item.id===id)){
+        const key=this.options.key();if(!/^[A-Za-z0-9_-]{16,128}$/.test(key)||items.length>=1000)throw new Error('STORAGE');
+        items.push({accountId,petId,id,key});
+      }
+      await this.options.journal.write(this.utteranceJournal(accountId),JSON.stringify(items));if(epoch!==this.generation)return;
+      this.handledUtterances.add(marker);
+      if(this.state.utteranceState?.utterance?.id===id)this.set({utteranceState:{...this.state.utteranceState,utterance:null}});
+      await this.flushUtteranceAcks(accountId,epoch);
+    });}catch{this.queuedUtteranceAcks.delete(marker);if(epoch===this.generation)this.set({error:'STORAGE'});}
+    finally{if(epoch!==this.generation||!this.handledUtterances.has(marker))this.queuedUtteranceAcks.delete(marker);}
+  }
   acceptChatLife(value:unknown) {
     if(wire.catLife(value)&&value.petId===this.state.snapshot?.pet.id&&(!this.state.life||value.revision>=this.state.life.revision)) {
       const profile=value.profile;
       this.set({life:value,...(profile&&(!this.state.profile||profile.revision>=this.state.profile.revision)?{profile}:{})});
     }
   }
+  private deviceSessionId='';
+  async renderReceipt(kind:'asset_ready'|'render_started'|'render_failed'|'render_completed'){
+    const companion=this.state.companion,petId=this.state.snapshot?.pet.id;
+    if(!companion?.execution||!petId||!this.token)return;
+    if(!this.deviceSessionId)this.deviceSessionId=this.options.key();
+    const execution=companion.execution;
+    await this.request(`/me/pets/${petId}/render-receipts`,'POST',{deviceSessionId:this.deviceSessionId,executionId:execution.id,stateVersion:execution.stateVersion,contentVersionId:execution.contentVersionId,kind},this.options.key());
+  }
+  private companionBusy=false;
+  private companionAcceptedAt=0;
+  private companionRtt=Infinity;
+  private clockBase=0;
+  companionNow(){return this.state.companion?this.clockBase+Math.max(0,this.options.now()-this.companionAcceptedAt):null;}
+  async refreshCompanion(){
+    const petId=this.state.snapshot?.pet.id,epoch=this.generation;
+    if(!this.token||!petId||this.companionBusy)return;
+    this.companionBusy=true;const sent=this.options.now();
+    try{
+      const result=await this.request(`/me/pets/${petId}/companion`);
+      if(epoch!==this.generation||this.state.snapshot?.pet.id!==petId)return;
+      if(result.status===401){await this.expire();return;}
+      if(result.code||!companionWire.companion(result.body)||result.body.life.petId!==petId)return;
+      const value=result.body,current=this.state.companion,received=this.options.now(),rtt=Math.max(0,received-sent);
+      if(current&&(value.life.revision<current.life.revision||value.environment.revision<current.environment.revision||Date.parse(value.environment.serverNow)<Date.parse(current.environment.serverNow)))return;
+      if(!this.clockBase||rtt<=this.companionRtt*1.5||received-this.companionAcceptedAt>300000){this.companionAcceptedAt=received-rtt/2;this.companionRtt=rtt;this.clockBase=Date.parse(value.environment.serverNow);}
+      const changed=current?.content?.contentVersionId!==value.content?.contentVersionId;
+      this.set({companion:value,...(changed?{contentPaths:[],contentError:false}:{})});this.acceptChatLife(value.life);
+      if(value.content?.renderer.type==='png_frames'&&(changed||!this.state.contentPaths?.length))await this.loadContent(value.content,epoch);
+    }finally{if(epoch===this.generation)this.companionBusy=false;}
+  }
+  private async loadContent(content:ContentManifest,epoch:number){
+    const accountId=this.state.account?.id;if(!accountId||!this.token)return;
+    this.set({contentLoading:true,contentError:false});
+    try{
+      if(!this.options.cacheAsset)throw new Error('CONTENT_CACHE_UNAVAILABLE');
+      const paths=[];
+      for(const asset of content.artifacts)paths.push(await this.options.cacheAsset(this.options.baseURL+`/me/content-assets/${asset.id}`,this.token,accountId,content.contentVersionId,asset.sha256,asset.bytes));
+      if(epoch===this.generation&&this.state.companion?.content?.contentVersionId===content.contentVersionId){this.set({contentPaths:paths,contentLoading:false});void this.renderReceipt('asset_ready');}
+    }catch{if(epoch===this.generation)this.set({contentLoading:false,contentError:true});}
+  }
+  private environmentQueue:Promise<void>=Promise.resolve();
+  environmentWrite(input?:EnvironmentRequest|'revoke'){
+    const requestedEpoch=this.generation;
+    const task=this.environmentQueue.then(async()=>{
+      if(requestedEpoch!==this.generation)return;
+      if(!this.state.account||!this.token)throw new Error('UNAUTHENTICATED');
+      const epoch=this.generation,scope=this.journalKey()+':environment',accountId=this.state.account.id;
+      let raw=await this.options.journal.read(scope);
+      if(epoch!==this.generation)return;
+      if(raw&&input!==undefined){this.set({environmentPending:true});throw new Error('ENVIRONMENT_PENDING');}
+      if(!raw&&input!==undefined){raw=JSON.stringify({accountId,key:this.options.key(),path:input==='revoke'?'/me/environment/revoke':'/me/environment',body:input==='revoke'?{}:input});await this.options.journal.write(scope,raw);}
+      if(!raw){this.set({environmentPending:false});return;}
+      if(epoch!==this.generation||this.state.account?.id!==accountId)return;
+      const pending=JSON.parse(raw);this.set({environmentPending:true});
+      if(!wire.record(pending)||pending.accountId!==accountId||!['/me/environment','/me/environment/revoke'].includes(String(pending.path))||typeof pending.key!=='string'||!/^[A-Za-z0-9_-]{16,128}$/.test(pending.key)||!wire.record(pending.body))throw new Error('STORAGE');
+      const result=await this.request(String(pending.path),'POST',pending.body,pending.key);
+      if(epoch!==this.generation)return;
+      if(result.status===401){await this.expire();return;}
+      const value=!result.code&&companionWire.environment(result.body)?result.body:null;
+      const rejected=result.status>=400&&result.status<500&&result.status!==429||result.code==='WEATHER_NOT_CONFIGURED';
+      if(value||rejected){
+        await this.options.journal.remove(scope);if(epoch!==this.generation)return;
+        const companion=this.state.companion,current=companion?.environment;
+        const newer=value&&current&&(value.revision>current.revision||value.revision===current.revision&&Date.parse(value.serverNow)>=Date.parse(current.serverNow));
+        this.set({environmentPending:false,...(newer&&companion?{companion:{...companion,environment:value!}}:{})});
+      }
+      if(!value)throw new Error(result.code??'INVALID_RESPONSE');
+      void this.refreshCompanion().catch(()=>{});
+    });
+    this.environmentQueue=task.catch(()=>{});return task;
+  }
   async refreshPet() {
+    if(this.state.companion)return this.refreshCompanion();
     const epoch=this.generation;if(!this.token)return;
     const result=await this.request('/me/pet/life');if(epoch!==this.generation)return;
     if(result.status===401){await this.expire();return;}
     if(!result.code)this.acceptChatLife(result.body);
   }
   care(operation:PetCareRequest['operation'],source:PetCareRequest['source']='basic'):Promise<void> {
-    return this.petCommand({path:'/me/pet/care',body:()=>({operation,source,expectedRevision:this.state.life?.revision??0})});
+    return this.petCommand({path:this.state.companion&&this.state.snapshot?`/me/pets/${this.state.snapshot.pet.id}/care`:'/me/pet/care',body:()=>({operation,source,expectedRevision:this.state.life?.revision??0})});
   }
   saveProfile(input:PetProfileRequest):Promise<void> {
     return this.petCommand({path:'/me/pet/profile',body:()=>({...input,temperament:{...input.temperament}})});
   }
   retryPetCommand():Promise<void> {return this.petCommand();}
-  private petCommand(fresh?:{path:'/me/pet/care'|'/me/pet/profile';body:()=>PetCareRequest|PetProfileRequest}):Promise<void> {
+  private petCommand(fresh?:{path:'/me/pet/care'|'/me/pet/profile'|`/me/pets/${string}/care`;body:()=>PetCareRequest|PetProfileRequest}):Promise<void> {
     if(!this.token||!this.state.account)return Promise.reject(new Error('UNAUTHENTICATED'));
     if(this.state.petBusy)return Promise.reject(new Error('PET_BUSY'));
     const epoch=this.generation,scope=this.journalKey()+':pet-command',accountId=this.state.account.id;
@@ -293,7 +457,7 @@ export class Session {
       if(!raw){
         if(!fresh){this.set({petPending:false});return;}
         const body=fresh.body();
-        if(!(fresh.path==='/me/pet/care'?wire.petCareRequest(body):wire.petProfileRequest(body)))throw new Error('INVALID_INPUT');
+        if(!(fresh.path.endsWith('/care')?wire.petCareRequest(body):wire.petProfileRequest(body)))throw new Error('INVALID_INPUT');
         const key=this.options.key();if(!/^[A-Za-z0-9_-]{16,128}$/.test(key))throw new Error('STORAGE');
         raw=JSON.stringify({accountId,path:fresh.path,body,key});await this.options.journal.write(scope,raw);
       }
@@ -301,7 +465,7 @@ export class Session {
       this.set({petPending:true});
       const pending:unknown=JSON.parse(raw);
       if(!wire.record(pending)||pending.accountId!==accountId||typeof pending.key!=='string'||!/^[A-Za-z0-9_-]{16,128}$/.test(pending.key)||
-        !(pending.path==='/me/pet/care'?wire.petCareRequest(pending.body):pending.path==='/me/pet/profile'&&wire.petProfileRequest(pending.body)))throw new Error('STORAGE');
+        !((pending.path==='/me/pet/care'||typeof pending.path==='string'&&/^\/me\/pets\/[a-f0-9-]{36}\/care$/.test(pending.path))?wire.petCareRequest(pending.body):pending.path==='/me/pet/profile'&&wire.petProfileRequest(pending.body)))throw new Error('STORAGE');
       const result=await this.request(pending.path as string,'POST',pending.body,pending.key);
       if(epoch!==this.generation)throw new Error('ACCOUNT_CHANGED');
       const body=result.body;
@@ -324,9 +488,33 @@ export class Session {
     this.lifeQueue=task.catch(()=>{});return task;
   }
   private chatPath(path:unknown):path is string {return typeof path==='string'&&/^\/me\/pet\/(chat(?:\/[a-f0-9-]{36}\/(?:stop|retry|delete))?|images\/[a-f0-9-]{36}\/(?:confirm|retry|cancel)|memories\/(?:clear|[a-f0-9-]{36}\/(?:update|delete)))$/.test(path);}
+  private closeChatStreams(){this.chatStreams.clear();}
+  subscribeChat=(listener:()=>void)=>this.chatStreams.subscribe(listener);
+  getChatSnapshot=()=>this.chatStreams.getSnapshot();
+  openChatView(active=true){return this.chatStreams.openView(active);}
+  pendingChatTurns(){return this.chatStreams.pending();}
+  reportChatCommit(turnId:string,committed?:ChatStreamState){this.chatStreams.report('ui_commit',turnId,undefined,committed);}
+  resumeChatTurn(turnId:string){if(!/^[a-f0-9-]{36}$/.test(turnId))throw new Error('INVALID_INPUT');this.chatStreams.resume(turnId);}
+  watchChatTurn(turnId:string,callbacks:ChatWatchCallbacks):()=>void {
+    if(!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(turnId))throw new Error('INVALID_INPUT');
+    if(!this.state.account||!this.state.snapshot||!this.token)throw new Error('UNAUTHENTICATED');
+    if(!this.options.chatStream)throw new Error('CHAT_STREAM_UNAVAILABLE');
+    return this.chatStreams.watch(turnId,callbacks);
+  }
+  async sendChat(input:{text:string;surface:CatSurface;imageIds?:string[];imageIntent?:boolean}):Promise<{id:string}>{
+    const body=await this.chatWrite('/me/pet/chat',input);return {id:chatWire.replyId(body)};
+  }
   imageSource(id:string,preview=true){
     if(!/^[a-f0-9-]{36}$/.test(id)||!this.token)throw new Error('UNAUTHENTICATED');
     return {uri:this.options.baseURL+`/me/media/${id}/content?preview=${preview?'1':'0'}`,headers:{Authorization:`Bearer ${this.token}`},cache:'reload' as const};
+  }
+  async saveImage(id:string):Promise<void>{
+    if(!this.state.account||!this.token)throw new Error('UNAUTHENTICATED');
+    if(!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(id))throw new Error('INVALID_INPUT');
+    if(!this.options.saveImage)throw new Error('IMAGE_SAVE_UNAVAILABLE');
+    const epoch=this.generation;
+    await this.options.saveImage(id,this.token);
+    if(epoch!==this.generation)throw new Error('ACCOUNT_CHANGED');
   }
   async imageUpload(data:string,key:string):Promise<unknown>{return this.imageWrite('/me/media',{data},key);}
   async discardImage(id:string,key:string):Promise<unknown>{if(!/^[a-f0-9-]{36}$/.test(id))throw new Error('INVALID_INPUT');return this.imageWrite(`/me/media/${id}/delete`,{},key);}
@@ -347,7 +535,7 @@ export class Session {
   private async performChatWrite(fresh?:{path:string;body:Record<string,unknown>}):Promise<unknown> {
     if(!this.token||!this.state.account)throw new Error('UNAUTHENTICATED');
     if(this.chatWriting)throw new Error('CHAT_BUSY');this.chatWriting=true;
-    const epoch=this.generation,scope=this.journalKey()+':chat',accountId=this.state.account.id;
+    const epoch=this.generation,scope=this.journalKey()+':chat',accountId=this.state.account.id,startedAt=Date.now();
     try {
       let raw=await this.options.journal.read(scope);if(epoch!==this.generation)throw new Error('ACCOUNT_CHANGED');
       if(raw&&fresh){this.set({chatPending:true});throw new Error('CHAT_PENDING');}
@@ -362,6 +550,12 @@ export class Session {
       const result=await this.request(pending.path,'POST',pending.body,pending.key);if(epoch!==this.generation)throw new Error('ACCOUNT_CHANGED');
       const valid=!result.code&&wire.record(result.body)&&(pending.path.startsWith('/me/pet/memories/')?result.body.changed===true:typeof result.body.id==='string'&&/^[a-f0-9-]{36}$/.test(result.body.id)&&(pending.path==='/me/pet/chat'||pending.path.split('/')[4]===result.body.id));
       const rejected=result.status>=400&&result.status<500&&result.status!==401&&result.status!==429&&result.code!=='INVALID_RESPONSE';
+      // The accepted turn starts immediately, before journal cleanup or any history request.
+      if(valid&&pending.path==='/me/pet/chat'){
+        const id=chatWire.replyId(result.body);this.chatStreams.accepted(id,{id,userText:typeof pending.body.text==='string'?pending.body.text:'',reply:'',status:'queued',createdAt:new Date().toISOString(),error:null,invitation:null,memoryStatus:'pending'},startedAt);
+      }else if(valid&&/^\/me\/pet\/chat\//.test(pending.path)){
+        const id=pending.path.split('/')[4];if(pending.path.endsWith('/delete'))this.chatStreams.remove(id);else this.chatStreams.resume(id,pending.path.endsWith('/retry'));
+      }else if(valid&&pending.path.startsWith('/me/pet/images/'))this.chatStreams.resumeImage(pending.path.split('/')[4]);
       if(valid||rejected){await this.options.journal.remove(scope);if(epoch!==this.generation)throw new Error('ACCOUNT_CHANGED');this.set({chatPending:false});}
       if(result.status===401)await this.expire();if(!valid)throw new Error(result.code??'INVALID_RESPONSE');return result.body;
     } finally {this.chatWriting=false;}
@@ -373,8 +567,9 @@ export class Session {
     if(result.status===401)await this.expire();if(result.code)throw new Error(result.code);return result.body;
   }
   private async expire(error: string | null = null) {
-    const epoch = ++this.generation; this.token = ''; this.refreshing = false;
-    this.set({account: null, snapshot: null, pending: null, busy: false, online: false, error, restoring: false, restorePending: false, rewards: [], lastClaimTripId: undefined, life: null, chatPending:false, petPending:false, petBusy:false, petError:null, profile:null});
+    this.closeChatStreams();
+    const epoch = ++this.generation; this.token = ''; this.refreshing = false;this.refreshQueued=false;this.companionBusy=false;this.clockBase=0;this.companionRtt=Infinity;this.deviceSessionId='';
+    this.set({account: null, snapshot: null, pending: null, busy: false, online: false, error, restoring: false, restorePending: false, rewards: [], lastClaimTripId: undefined, life: null, companion:null, utteranceState:null, contentPaths:[], contentLoading:false, contentError:false, environmentPending:false, chatPending:false, petPending:false, petBusy:false, petError:null, profile:null});
     try {await this.credentialTask(() => this.options.credentials.remove(this.credentialKey()));}
     catch {if (epoch === this.generation) this.set({error: 'CREDENTIAL_STORAGE', restorePending: true});}
   }

@@ -183,7 +183,7 @@ static func validate_pet(data: Dictionary) -> Array[String]:
 			for contact in data.contacts.values():
 				if not valid_point(contact): errors.append("宠物接触点必须是有限坐标")
 	for direction in DIRECTIONS:
-		required.append("walk_" + direction)
+		if data.get("presentation_protocol") != 3: required.append("walk_" + direction)
 		required.append("idle_" + direction)
 	for transition in ["lie_down", "rise"]:
 		if data.clips.has(transition): required.append(transition)

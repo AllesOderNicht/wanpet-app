@@ -3,6 +3,7 @@ import { ChatTurn, ImageJob, MediaAsset, Prisma } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
+import sharp from 'sharp';
 import type { ImageJobView, MediaView, Postcards, ImageBudgetView } from '@wanpet/contracts' with { 'resolution-mode': 'import' };
 import type { Config } from './config';
 import { databaseNow, Transaction } from './database';
@@ -10,13 +11,56 @@ import { GameService, Identity } from './service';
 import { ApiError } from './errors';
 import { digest, object } from './security';
 import { ImageStore, uploadedBytes } from './image-store';
-import { ImageProvider, ImageProviderError } from './seedream';
+import { ImageProvider, ImageProviderError, ImageSize, validImageSize } from './seedream';
 
 const processing = ['queued', 'submitted', 'saving'];
 const json = (data: unknown) => data as Prisma.InputJsonValue;
 const imageId = (v: unknown): v is string => typeof v === 'string' && /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(v);
 export const mediaView = (a: MediaAsset): MediaView => ({ id: a.id, width: a.width, height: a.height, kind: a.kind as MediaView['kind'] });
-export const imageJobView = (j: ImageJob & { image?: MediaAsset | null }): ImageJobView => ({ id: j.id, origin: j.origin as ImageJobView['origin'], status: j.status as ImageJobView['status'], prompt: j.prompt, referenceIds: j.referenceIds, image: j.image && !j.image.deletedAt ? mediaView(j.image) : null, error: j.error, attempt: j.attempt });
+export const imageJobView = (j: ImageJob & { image?: MediaAsset | null }): ImageJobView => ({ id: j.id, origin: j.origin as ImageJobView['origin'], status: j.status as ImageJobView['status'], prompt: j.prompt, referenceIds: j.referenceIds, width: j.image?.width ?? j.width, height: j.image?.height ?? j.height, image: j.image && !j.image.deletedAt ? mediaView(j.image) : null, error: j.error, attempt: j.attempt });
+const imageSizes: Record<string, ImageSize> = {
+  '1:1': { width: 2048, height: 2048 }, '4:3': { width: 2368, height: 1776 }, '3:4': { width: 1776, height: 2368 },
+  '16:9': { width: 2816, height: 1584 }, '9:16': { width: 1584, height: 2816 }, '3:2': { width: 2496, height: 1664 },
+  '2:3': { width: 1664, height: 2496 }, '21:9': { width: 3136, height: 1344 },
+};
+const aspectSizes = { square: imageSizes['1:1'], landscape: imageSizes['4:3'], portrait: imageSizes['3:4'] };
+function ratioSize(width: number, height: number): ImageSize {
+  const ratio = width / height;
+  if (!Number.isFinite(ratio) || ratio < 1 / 16 || ratio > 16 || width <= 0 || height <= 0) throw new ApiError(400, 'INVALID_IMAGE_SIZE', 'Choose an image ratio between 1:16 and 16:1');
+  const preset = Object.entries(imageSizes).find(([key]) => { const [w, h] = key.split(':').map(Number); return Math.abs(w / h - ratio) < .00001; });
+  if (preset) return preset[1];
+  let w = Math.round(width * 1000), h = Math.round(height * 1000), a = w, b = h;
+  while (b) { const remainder = a % b; a = b; b = remainder; }
+  w /= a; h /= a;
+  const scale = Math.floor(Math.sqrt(4194304 / (w * h)));
+  const size = { width: w * scale, height: h * scale };
+  if (!validImageSize(size)) throw new ApiError(400, 'INVALID_IMAGE_SIZE', 'Choose a supported image ratio');
+  return size;
+}
+const negatedSize = (text: string, index: number) => /(?:不要|不用|别|不是|不想要|not\s*|no\s*)(?:用|做成|的|a\s*|an\s*)?\s*$/i.test(text.slice(Math.max(0, index - 20), index));
+function explicitSize(text: string): ImageSize | undefined {
+  const pixels = [...text.matchAll(/\b(\d{3,8})\s*[x×*]\s*(\d{3,8})\b/gi)].filter(m => !negatedSize(text, m.index!)).at(-1);
+  if (pixels) {
+    const size = { width: Number(pixels[1]), height: Number(pixels[2]) };
+    if (!validImageSize(size)) throw new ApiError(400, 'INVALID_IMAGE_SIZE', 'Choose supported image dimensions');
+    return size;
+  }
+  const ratios = [...text.matchAll(/(\d{1,5}(?:\.\d{1,3})?)\s*[:：/]\s*(\d{1,5}(?:\.\d{1,3})?)/g)].filter(m => {
+    if (negatedSize(text, m.index!)) return false;
+    const hint = text.slice(Math.max(0, m.index! - 20), m.index!);
+    return Object.hasOwn(imageSizes, `${Number(m[1])}:${Number(m[2])}`) || /(?:比例|画幅|宽高比|aspect\s*ratio|ratio)[^\d]{0,10}$/i.test(hint);
+  }).at(-1);
+  if (ratios) return ratioSize(Number(ratios[1]), Number(ratios[2]));
+  const words = [...text.matchAll(/正方形|方(?:图|形|幅)|square|横(?:图|版|幅|向)|landscape|horizontal|竖(?:图|版|幅|向)|portrait|vertical|手机壁纸/gi)].filter(m => !negatedSize(text, m.index!)).at(-1);
+  if (words) return /正方|方|square/i.test(words[0]) ? aspectSizes.square : /横|landscape|horizontal/i.test(words[0]) ? aspectSizes.landscape : aspectSizes.portrait;
+}
+export function imageDimensions(userText: string, prompt: string, aspectRatio?: unknown): ImageSize {
+  if (aspectRatio !== undefined && (typeof aspectRatio !== 'string' || !Object.hasOwn(aspectSizes, aspectRatio))) throw new ApiError(400, 'INVALID_IMAGE_SIZE', 'Choose square, landscape or portrait');
+  const explicit = explicitSize(userText);
+  if (explicit) return explicit;
+  if (aspectRatio !== undefined) return aspectSizes[aspectRatio as keyof typeof aspectSizes];
+  return explicitSize(prompt) ?? (/风景|全景|海边|山川|landscape|scenery|panorama/i.test(prompt) ? aspectSizes.landscape : aspectSizes.square);
+}
 export function explicitImageRequest(text: string) {
   if (/(?:不要|不用|别|无需).{0,12}(?:画|生图|生成|修改图片)|\b(?:don't|do not)\b.{0,20}(?:draw|generate|edit)/i.test(text)) return false;
   return /(?:^|请|帮我|给我|替我|麻烦|能不能|可以|我想要|我想请你|你)(?:.{0,8})(?:画(?:一|个|张|幅|出|下)|绘制|生图|生成.{0,8}(?:图|照片|插画)|修改.{0,8}(?:图|照片)|把.{0,60}(?:画成|改成|变成))|^(?:(?:can|could|would)\s+you\s+)?(?:please\s+)?(?:draw|paint|generate|create|edit)\b/i.test(text.trim());
@@ -69,9 +113,9 @@ export class ImageService implements OnModuleInit, OnModuleDestroy {
       return { status: 200, body: { id } };
     });
   }
-  async annotate(turns: ChatTurn[]) {
-    const ids = turns.map(t => t.id), assets = await this.game.db.mediaAsset.findMany({ where: { turnId: { in: ids }, kind: 'upload', deletedAt: null }, orderBy: { createdAt: 'asc' } });
-    const jobs = await this.game.db.imageJob.findMany({ where: { turnId: { in: ids } }, include: { image: true } });
+  async annotate(turns: ChatTurn[], db: Transaction = this.game.db) {
+    const ids = turns.map(t => t.id), assets = await db.mediaAsset.findMany({ where: { turnId: { in: ids }, kind: 'upload', deletedAt: null }, orderBy: { createdAt: 'asc' } });
+    const jobs = await db.imageJob.findMany({ where: { turnId: { in: ids } }, include: { image: true } });
     return new Map(turns.map(t => [t.id, { images: assets.filter(a => a.turnId === t.id).map(mediaView), imageJob: jobs.find(j => j.turnId === t.id) ? imageJobView(jobs.find(j => j.turnId === t.id)!) : null }]));
   }
   async context(turns: ChatTurn[], accountId: string) {
@@ -83,7 +127,7 @@ export class ImageService implements OnModuleInit, OnModuleDestroy {
     if (found.length !== ids.length) throw new ApiError(404, 'IMAGE_NOT_FOUND', 'Reference image is unavailable');
   }
   async fromTool(tx: Transaction, turn: ChatTurn, accountId: string, name: string, args: unknown) {
-    const body = object(args, name === 'gift_image' ? ['prompt'] : ['prompt', 'referenceIds']);
+    const body = object(args, name === 'gift_image' ? ['prompt'] : ['prompt', 'referenceIds'], ['aspectRatio']);
     if (typeof body.prompt !== 'string' || !body.prompt.trim() || body.prompt.length > 2000 || body.prompt.includes('\0')) throw new ApiError(400, 'INVALID_INPUT', 'Invalid image prompt');
     const ids = body.referenceIds ?? [];
     if (!Array.isArray(ids) || ids.length > 4 || ids.some(id => !imageId(id)) || new Set(ids).size !== ids.length) throw new ApiError(400, 'INVALID_IMAGE', 'Invalid references');
@@ -98,12 +142,13 @@ export class ImageService implements OnModuleInit, OnModuleDestroy {
     }
     await this.references(tx, turn, accountId, ids as string[]);
     const proposed = name === 'propose_image';
-    const job = await tx.imageJob.create({ data: { accountId, petId: turn.petId, turnId: turn.id, epoch: turn.epoch, prompt: body.prompt.trim(), referenceIds: ids as string[],
+    const size = imageDimensions(turn.userText, body.prompt, body.aspectRatio);
+    const job = await tx.imageJob.create({ data: { accountId, petId: turn.petId, turnId: turn.id, epoch: turn.epoch, prompt: body.prompt.trim(), referenceIds: ids as string[], ...size,
       origin: proposed ? 'proposal' : name === 'gift_image' ? 'gift' : 'request', status: proposed ? 'proposed' : this.enabled ? 'queued' : 'failed', error: !proposed && !this.enabled ? 'IMAGE_GENERATION_NOT_CONFIGURED' : null } });
     await this.event(tx, job); return imageJobView(job);
   }
   private async event(tx: Transaction, job: ImageJob) {
-    if (job.turnId) await tx.chatEvent.create({ data: { turnId: job.turnId, type: 'image', data: { jobId: job.id, status: job.status, error: job.error } } });
+    if (job.turnId) await tx.chatEvent.create({ data: { turnId: job.turnId, type: 'image', data: { jobId: job.id, status: job.status, error: job.error, width: job.width, height: job.height } } });
   }
   private async valid(tx: Transaction, job: ImageJob) {
     if (!job.turnId) return true;
@@ -151,11 +196,9 @@ export class ImageService implements OnModuleInit, OnModuleDestroy {
   private async dispatch(original: ImageJob, abort: AbortController) {
     let references: Buffer[];
     try {
-      references = await Promise.all(original.referenceIds.map(id => this.store.read(id)));
-      if (original.origin === 'postcard') {
-        if (original.appearance !== 'calico-v1' || !this.config.images) throw new Error('Image reference unavailable');
-        references = [(await this.store.normalize(await readFile(this.config.images.referencePath))).data];
-      }
+      if (!this.config.images || original.origin === 'postcard' && original.appearance !== 'calico-v1') throw new Error('Image reference unavailable');
+      const pet = (await this.store.normalize(await readFile(this.config.images.referencePath))).data;
+      references = [pet, ...await Promise.all(original.referenceIds.map(id => this.store.read(id)))];
     } catch {
       await this.game.db.$transaction(async tx => { const j = await tx.imageJob.findUniqueOrThrow({ where: { id: original.id } }); if (j.status === 'queued' && j.attempt === original.attempt) await this.fallback(tx, j, this.enabled ? 'IMAGE_REFERENCE_UNAVAILABLE' : 'IMAGE_GENERATION_NOT_CONFIGURED'); }); return;
     }
@@ -174,7 +217,8 @@ export class ImageService implements OnModuleInit, OnModuleDestroy {
     });
     if (!job) return;
     try {
-      const result = await this.provider!.generate({ prompt: job.prompt, references, signal: AbortSignal.any([abort.signal, AbortSignal.timeout(120000)]) });
+      const prompt = job.origin === 'postcard' ? job.prompt : '第一张参考图定义当前宠物的身份、毛色花纹和身体比例，请保持一致。后续参考图用于主人要求的内容、姿态或场景。\n' + job.prompt;
+      const result = await this.provider!.generate({ prompt, references, size: { width: job.width, height: job.height }, signal: AbortSignal.any([abort.signal, AbortSignal.timeout(120000)]) });
       await this.game.db.$transaction(async tx => {
         const valid = await this.valid(tx, job), current = await tx.imageJob.findUniqueOrThrow({ where: { id: job.id } });
         await tx.imageCharge.updateMany({ where: { jobId: job.id, attempt: job.attempt, status: 'reserved' }, data: { status: 'charged' } });
@@ -198,7 +242,10 @@ export class ImageService implements OnModuleInit, OnModuleDestroy {
   private async save(job: ImageJob, abort: AbortController) {
     try {
       if (!this.provider || !job.resultUrl) throw new Error('No result');
-      const data = await this.store.normalize(await this.provider.download(job.resultUrl, AbortSignal.any([abort.signal, AbortSignal.timeout(30000)])), 4096);
+      const source = await this.store.normalize(await this.provider.download(job.resultUrl, AbortSignal.any([abort.signal, AbortSignal.timeout(30000)])), Math.max(job.width, job.height));
+      // Keep the pre-announced canvas even if the provider returns a different aspect; preserve all artwork.
+      const encoded = source.width === job.width && source.height === job.height ? source.data : await sharp(source.data).resize(job.width, job.height, { fit: 'contain', background: '#ffffff' }).jpeg({ quality: 88 }).toBuffer();
+      const data = { data: encoded, width: job.width, height: job.height, bytes: encoded.length };
       await this.store.save(job.id, data);
       const published = await this.game.db.$transaction(async tx => {
         const valid = await this.valid(tx, job), current = await tx.imageJob.findUniqueOrThrow({ where: { id: job.id } });

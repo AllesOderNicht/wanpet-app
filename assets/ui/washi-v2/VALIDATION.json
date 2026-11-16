@@ -1,0 +1,125 @@
+{
+  "assets": [
+    {
+      "file": "paper-ivory.png",
+      "width": 1254,
+      "height": 1254,
+      "colorType": 2,
+      "sourceIdentical": true,
+      "sha256": "586db40ea1bf08e6ed1e2d9b645562a777222bc6c1810b4bdb4342f9d5e58f50"
+    },
+    {
+      "file": "travel-bundle.png",
+      "width": 1774,
+      "height": 887,
+      "colorType": 6,
+      "sourceIdentical": true,
+      "sha256": "dac6cd579a1dae8d21cd6dc84da32436b8827c398eb8b7da08e01dc4f099fe65",
+      "topCornerAlpha": [
+        0,
+        0
+      ]
+    },
+    {
+      "file": "travel-food.png",
+      "width": 1254,
+      "height": 1254,
+      "colorType": 6,
+      "sourceIdentical": true,
+      "sha256": "efc4eee2e80db5868fae15574003dc0378928bf23cc29612cf16c1369d5ffdbf",
+      "topCornerAlpha": [
+        0,
+        0
+      ]
+    },
+    {
+      "file": "travel-water.png",
+      "width": 1254,
+      "height": 1254,
+      "colorType": 6,
+      "sourceIdentical": true,
+      "sha256": "eaa4d35ecc456b63bbb1767828a0a86c4d489e539e4cfffa59f2ba02f7ba530a",
+      "topCornerAlpha": [
+        0,
+        0
+      ]
+    },
+    {
+      "file": "chat-cat.png",
+      "width": 1434,
+      "height": 1097,
+      "colorType": 6,
+      "sourceIdentical": true,
+      "sha256": "4198ce08d74fbc0c42ad116a5e2b57ebd682933d6580f86fc46b271047f55739",
+      "topCornerAlpha": [
+        0,
+        0
+      ]
+    },
+    {
+      "file": "forest.png",
+      "width": 1448,
+      "height": 1086,
+      "colorType": 2,
+      "sourceIdentical": true,
+      "sha256": "a2c1fecaa72a6ac47cff9176ad94dea98d559e22615b8254e1f03b1b3847fc00"
+    },
+    {
+      "file": "stream.png",
+      "width": 1448,
+      "height": 1086,
+      "colorType": 2,
+      "sourceIdentical": true,
+      "sha256": "4f98ae9ec2546e13ff8da3dccf0205b7a801e2c3aab08663cfb7f746ef1189ee"
+    },
+    {
+      "file": "meadow.png",
+      "width": 1448,
+      "height": 1086,
+      "colorType": 2,
+      "sourceIdentical": true,
+      "sha256": "cc4283413b2639a514e8f23ecef98c8dc8fe523c0c1afda6180215be8494c4d6"
+    },
+    {
+      "file": "profile-wash.png",
+      "width": 2164,
+      "height": 727,
+      "colorType": 6,
+      "sourceIdentical": true,
+      "sha256": "755b896282b218e2c78aa520c1f019acb91ab9249e63b7920d1d5d4c2b644e28",
+      "topCornerAlpha": [
+        0,
+        0
+      ],
+      "visualReview": "Pale blue irregular brushwash only; no text, icons or hard card outline"
+    },
+    {
+      "file": "trip-bag.png",
+      "width": 1254,
+      "height": 1254,
+      "colorType": 6,
+      "sourceIdentical": true,
+      "sha256": "0bfbe786c821f033e7211ae11b34f524901984ea5777c45ffc1e35e20691b707",
+      "topCornerAlpha": [
+        0,
+        0
+      ],
+      "visualReview": "Standalone watercolor hero object only; no text or UI"
+    },
+    {
+      "file": "trip-envelope.png",
+      "width": 1448,
+      "height": 1086,
+      "colorType": 6,
+      "sourceIdentical": true,
+      "sha256": "8d89ee5488af588ba52cf4b8b20c41108616cb65b759d45a27b6a8bef7949e69",
+      "topCornerAlpha": [
+        0,
+        0
+      ],
+      "visualReview": "Standalone watercolor hero object only; no text or UI"
+    }
+  ],
+  "imageEditing": "none; original builtin image_gen PNGs copied byte-identically",
+  "visualReview": "each asset inspected against approved pages"
+}

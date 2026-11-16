@@ -7,6 +7,7 @@ const base = () => ({player:{id:'player-1',accountId:'account-1',username:'cat'}
 const active = {id:'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee',status:'TRAVELING',startedAt:'2026-10-20T00:00:00Z',returnAt:'2026-10-20T00:01:00Z',configVersion:'v1',destinationId:'forest'};
 function fixture() {
   const disk = new Map<string,string>(); const calls: {path:string;method:string;key:string|null;body:any}[] = [];
+  let readGate: Promise<void> | undefined;
   let foreign = false; let invalidKey = false; let current: any = base(); let failRead = false; let failWrite = false; let failStart = 0; let starts = 0; let malformed = false; let now = 100;
   const journal: Journal = {read:async k => disk.get(k) ?? null,write:async(k,v)=>{if(failWrite)throw Error();disk.set(k,v);},remove:async k=>{disk.delete(k);}};
   const fetcher: typeof fetch = async (input, init) => {
@@ -15,6 +16,7 @@ function fixture() {
     const method=init?.method??'GET'; const headers=new Headers(init?.headers);
     calls.push({path,method,key:headers.get('Idempotency-Key'),body:init?.body?JSON.parse(String(init.body)):null});
     let body: unknown = current;
+    if(path==='/me/snapshot'&&readGate){const gate=readGate;readGate=undefined;await gate;}
     if(path==='/auth/login') body={account:{id:'account-1',email:'cat@example.test',username:'cat'},accessToken:'a'.repeat(43),expiresAt:'2026-10-21T00:00:00Z'};
     if(path==='/me/trips') {
       starts++;
@@ -25,7 +27,7 @@ function fixture() {
     return new Response(JSON.stringify(body),{status:200,headers:{'Content-Type':'application/json'}});
   };
   const session=new Session({credentials:memoryCredentials(),baseURL:'https://example.test/v1',development:false,journal,key:()=> invalidKey ? '' : 'idempotency-key-00001',now:()=>now,fetch:fetcher});
-  return {session,disk,calls,foreignReceipt:()=>{foreign=true;},loseRead:()=>{failRead=true;},invalidKey:()=>{invalidKey=true;},setCurrent:(v:unknown)=>{current=v;},failStorage:()=>{failWrite=true;},loseStart:()=>{failStart=1;},malformed:()=>{malformed=true;},advance:(ms:number)=>{now+=ms;},starts:()=>starts};
+  return {session,disk,calls,holdRead:()=>{let release!:()=>void;readGate=new Promise<void>(resolve=>{release=resolve;});return release;},foreignReceipt:()=>{foreign=true;},loseRead:()=>{failRead=true;},invalidKey:()=>{invalidKey=true;},setCurrent:(v:unknown)=>{current=v;},failStorage:()=>{failWrite=true;},loseStart:()=>{failStart=1;},malformed:()=>{malformed=true;},advance:(ms:number)=>{now+=ms;},starts:()=>starts};
 }
 test('release accepts HTTPS only; rejects credentials, query and insecure destinations',()=>{
   assert.equal(wire.endpointAllowed('https://api.example/v1',false),true);
@@ -103,4 +105,26 @@ test('phone preview permits private IPv4 only in development', () => {
     assert.equal(wire.endpointAllowed(`http://${host}:3101/v1`,false),false);
   }
   for (const host of ['172.15.0.1','172.32.0.1','8.8.8.8','10.999.1.1','010.1.1.1'])assert.equal(wire.endpointAllowed(`http://${host}:3101/v1`,true),false);
+});
+
+test('a refresh during an old snapshot read coalesces into a trailing authoritative read',async()=>{
+ const f=fixture();await f.session.authenticate('cat','password');
+ const release=f.holdRead(),before=f.calls.filter(call=>call.path==='/me/snapshot').length;
+ const first=f.session.refresh();
+ await Promise.resolve();
+ f.setCurrent({...base(),revision:2,pet:{...base().pet,status:'TRAVELING'},activeTrip:active});
+ await Promise.all([f.session.refresh(),f.session.refresh(),f.session.refresh()]);
+ release();await first;
+ assert.equal(f.calls.filter(call=>call.path==='/me/snapshot').length-before,2);
+ assert.equal(f.session.state.snapshot?.revision,2);
+ assert.equal(f.session.state.snapshot?.activeTrip?.id,active.id);
+});
+
+test('logout discards both the in-flight snapshot and its queued trailing read',async()=>{
+ const f=fixture();await f.session.authenticate('cat','password');
+ const release=f.holdRead(),before=f.calls.filter(call=>call.path==='/me/snapshot').length;
+ const first=f.session.refresh();await Promise.resolve();await f.session.refresh();
+ await f.session.logout();release();await first;
+ assert.equal(f.calls.filter(call=>call.path==='/me/snapshot').length-before,1);
+ assert.equal(f.session.state.account,null);assert.equal(f.session.state.snapshot,null);
 });

@@ -1,0 +1,51 @@
+{
+  "schemaVersion": 1,
+  "purpose": "static_visual_mapping_design",
+  "daylightPhase": [
+    "day",
+    "night"
+  ],
+  "conditions": {
+    "clear": {
+      "day": "weather/clear-day.png",
+      "night": "weather/clear-night.png"
+    },
+    "partly_cloudy": {
+      "day": "weather/cloudy-day.png",
+      "night": "weather/cloudy-night.png"
+    },
+    "overcast": {
+      "day": "weather/cloudy-day.png",
+      "night": "weather/cloudy-night.png"
+    },
+    "rain": {
+      "day": "weather/rain-day.png",
+      "night": "weather/rain-night.png"
+    },
+    "snow": {
+      "day": "weather/snow-day.png",
+      "night": "weather/snow-night.png"
+    },
+    "thunderstorm": {
+      "day": null,
+      "night": null,
+      "fallback": "neutral_status_marker"
+    },
+    "fog": {
+      "day": null,
+      "night": null,
+      "fallback": "neutral_status_marker"
+    },
+    "unknown": {
+      "day": null,
+      "night": null,
+      "fallback": "neutral_status_marker"
+    }
+  },
+  "fallback": {
+    "render": "neutral_status_marker",
+    "weatherAssertion": null,
+    "showActualWeatherText": true
+  },
+  "notLiveWeatherData": true
+}

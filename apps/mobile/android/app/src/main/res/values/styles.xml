@@ -5,5 +5,10 @@
         <!-- Customize your theme here. -->
         <item name="android:editTextBackground">@drawable/rn_edit_text_material</item>
     </style>
+    <color name="pet_loading_background">#FFFAF1</color>
+    <style name="PetLoadingBaseTheme" parent="AppTheme">
+        <item name="android:windowBackground">@drawable/pet_loading_window</item>
+    </style>
+    <style name="PetLoadingTheme" parent="PetLoadingBaseTheme"/>
 
 </resources>

@@ -1,0 +1,18 @@
+[Unit]
+Description=Wanpet continuous pet life worker
+After=network.target postgresql.service
+[Service]
+Type=simple
+User=wanpet
+Group=wanpet
+WorkingDirectory=/opt/wanpet/current
+EnvironmentFile=/etc/wanpet/wanpet-dev.env
+ExecStart=/opt/wanpet/runtime/bin/node apps/server/dist/life-worker.js
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=/opt/wanpet/data
+[Install]
+WantedBy=multi-user.target

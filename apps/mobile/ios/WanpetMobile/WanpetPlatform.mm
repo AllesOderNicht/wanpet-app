@@ -1,13 +1,24 @@
 #import <React/RCTBridgeModule.h>
+#import <React/RCTEventEmitter.h>
+#import "WanpetChatStream.h"
+#import <os/log.h>
 #import <Foundation/Foundation.h>
 #import <Security/Security.h>
 #import <CommonCrypto/CommonDigest.h>
 #import <AVFoundation/AVFoundation.h>
+#import <CoreLocation/CoreLocation.h>
+#import <UIKit/UIKit.h>
+#import <Photos/Photos.h>
+#import <ImageIO/ImageIO.h>
 
 @interface WPRequest : NSObject <NSURLSessionDataDelegate>
 @property(nonatomic,strong) NSURLSession *session;
 @property(nonatomic,strong) NSMutableData *data;
 @property(nonatomic,strong) NSHTTPURLResponse *response;
+@property(nonatomic,strong) NSURL *assetFile;
+@property(nonatomic,copy) NSString *assetHash;
+@property(nonatomic,assign) NSInteger assetBytes;
+@property(nonatomic,assign) BOOL savePhoto;
 @property(nonatomic,copy) RCTPromiseResolveBlock resolve;
 @property(nonatomic,copy) RCTPromiseRejectBlock reject;
 @end
@@ -15,13 +26,43 @@
 - (void)URLSession:(NSURLSession *)session task:(NSURLSessionTask *)task willPerformHTTPRedirection:(NSHTTPURLResponse *)response newRequest:(NSURLRequest *)request completionHandler:(void (^)(NSURLRequest *))completionHandler { completionHandler(nil); }
 - (void)URLSession:(NSURLSession *)session dataTask:(NSURLSessionDataTask *)task didReceiveResponse:(NSURLResponse *)response completionHandler:(void (^)(NSURLSessionResponseDisposition))completionHandler {
   self.response = (NSHTTPURLResponse *)response;
-  completionHandler(response.expectedContentLength > 2 * 1024 * 1024 ? NSURLSessionResponseCancel : NSURLSessionResponseAllow);
+  completionHandler(response.expectedContentLength > (self.savePhoto ? 10 : self.assetFile ? 4 : 2) * 1024 * 1024 ? NSURLSessionResponseCancel : NSURLSessionResponseAllow);
 }
 - (void)URLSession:(NSURLSession *)session dataTask:(NSURLSessionDataTask *)task didReceiveData:(NSData *)data {
-  if (self.data.length + data.length > 2 * 1024 * 1024) { [task cancel]; return; }
+  if (self.data.length + data.length > (self.savePhoto ? 10 : self.assetFile ? 4 : 2) * 1024 * 1024) { [task cancel]; return; }
   [self.data appendData:data];
 }
 - (void)URLSession:(NSURLSession *)session task:(NSURLSessionTask *)task didCompleteWithError:(NSError *)error {
+  if(self.savePhoto){
+    NSString *mime=self.response.MIMEType.lowercaseString;
+    CGImageSourceRef source=CGImageSourceCreateWithData((__bridge CFDataRef)self.data,NULL);
+    NSString *type=source?(__bridge NSString *)CGImageSourceGetType(source):nil;
+    NSDictionary *properties=source?CFBridgingRelease(CGImageSourceCopyPropertiesAtIndex(source,0,NULL)):nil;
+    NSInteger width=[properties[(__bridge NSString *)kCGImagePropertyPixelWidth] integerValue],height=[properties[(__bridge NSString *)kCGImagePropertyPixelHeight] integerValue];
+    BOOL valid=!error&&self.response.statusCode==200&&source&&CGImageSourceGetStatus(source)==kCGImageStatusComplete&&CGImageSourceGetCount(source)==1&&width>0&&height>0&&width<=8192&&height<=8192&&width*height<=36000000&&(([mime isEqualToString:@"image/jpeg"]&&[type isEqualToString:@"public.jpeg"])||([mime isEqualToString:@"image/png"]&&[type isEqualToString:@"public.png"]));
+    if(source)CFRelease(source);
+    [session finishTasksAndInvalidate];self.session=nil;
+    if(!valid){self.reject(self.response.statusCode==401?@"UNAUTHENTICATED":self.response.statusCode==404?@"IMAGE_NOT_FOUND":@"IMAGE_DOWNLOAD_FAILED",@"Cannot download image",nil);return;}
+    NSURL *file=[NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:[NSString stringWithFormat:@"wanpet-%@.%@",NSUUID.UUID.UUIDString,[mime isEqualToString:@"image/png"]?@"png":@"jpg"]]];
+    NSError *writeError=nil;
+    if(![self.data writeToURL:file options:NSDataWritingAtomic|NSDataWritingFileProtectionComplete error:&writeError]){[[NSFileManager defaultManager] removeItemAtURL:file error:nil];self.reject(@"IMAGE_SAVE_FAILED",@"Cannot save image",nil);return;}
+    self.data=nil;
+    [[PHPhotoLibrary sharedPhotoLibrary] performChanges:^{[PHAssetChangeRequest creationRequestForAssetFromImageAtFileURL:file];} completionHandler:^(BOOL success,NSError *saveError){
+      [[NSFileManager defaultManager] removeItemAtURL:file error:nil];
+      if(success)self.resolve(nil);else self.reject(@"IMAGE_SAVE_FAILED",@"Cannot save image",nil);
+    }];
+    return;
+  }
+  if(self.assetFile){
+    unsigned char hash[CC_SHA256_DIGEST_LENGTH];CC_SHA256(self.data.bytes,(CC_LONG)self.data.length,hash);
+    NSMutableString *hex=[NSMutableString new];for(int i=0;i<CC_SHA256_DIGEST_LENGTH;i++)[hex appendFormat:@"%02x",hash[i]];
+    NSError *writeError=nil;
+    const unsigned char pngHeader[]={137,80,78,71,13,10,26,10};
+    BOOL valid=!error&&self.response.statusCode==200&&self.data.length==self.assetBytes&&self.data.length>=8&&memcmp(self.data.bytes,pngHeader,8)==0&&[hex isEqualToString:self.assetHash];
+    if(valid&&[self.data writeToURL:self.assetFile options:NSDataWritingAtomic|NSDataWritingFileProtectionCompleteUntilFirstUserAuthentication error:&writeError])self.resolve(self.assetFile.path);
+    else self.reject(@"ASSET_DOWNLOAD_FAILED",@"Cannot verify asset",nil);
+    [session finishTasksAndInvalidate];self.session=nil;return;
+  }
   NSString *body = [[NSString alloc] initWithData:self.data encoding:NSUTF8StringEncoding];
   if (error || !body) self.reject(@"NETWORK", @"Request failed", nil);
   else self.resolve(@{@"status":@(self.response.statusCode), @"body":body});
@@ -29,7 +70,19 @@
 }
 @end
 
-@interface WanpetPlatform : NSObject <RCTBridgeModule>
+@interface WanpetPlatform : RCTEventEmitter <CLLocationManagerDelegate>
+@property(nonatomic,strong) NSMutableDictionary<NSString *,WPChatStream *> *chatStreams;
+@property(nonatomic,strong) WPChatTimingLog *chatTiming;
+@property(nonatomic,strong) NSOperationQueue *chatOperations;
+@property(nonatomic,strong) dispatch_queue_t chatQueue;
+@property(nonatomic,assign) BOOL chatForeground;
+@property(nonatomic,assign) BOOL chatInvalidated;
+@property(nonatomic,strong) id chatBackgroundObserver;
+@property(nonatomic,strong) id chatForegroundObserver;
+@property(nonatomic,strong) CLLocationManager *locationManager;
+@property(nonatomic,strong) CLGeocoder *geocoder;
+@property(nonatomic,copy) RCTPromiseResolveBlock cityResolve;
+@property(nonatomic,copy) RCTPromiseRejectBlock cityReject;
 @property(nonatomic,strong) AVAudioRecorder *recorder;
 @property(nonatomic,strong) NSURL *recordingFile;
 @property(nonatomic,assign) NSInteger recordingGeneration;
@@ -39,10 +92,144 @@
 @end
 @implementation WanpetPlatform
 RCT_EXPORT_MODULE();
+static char WPChatQueueKey;
 - (instancetype)init {
   self=[super init];
-  if(self){self.recordingFile=[NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:@"wanpet-recording.wav"]];[[NSFileManager defaultManager] removeItemAtURL:self.recordingFile error:nil];}
+  if(self){
+    self.recordingFile=[NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:@"wanpet-recording.wav"]];[[NSFileManager defaultManager] removeItemAtURL:self.recordingFile error:nil];
+    self.chatStreams=[NSMutableDictionary new];self.chatQueue=dispatch_queue_create("com.wanpet.chat-stream",DISPATCH_QUEUE_SERIAL);dispatch_queue_set_specific(self.chatQueue,&WPChatQueueKey,&WPChatQueueKey,NULL);
+    NSURL *cache=[[NSFileManager defaultManager] URLsForDirectory:NSCachesDirectory inDomains:NSUserDomainMask].firstObject;
+    self.chatTiming=[[WPChatTimingLog alloc] initWithURL:[cache URLByAppendingPathComponent:@"wanpet-chat-stream.jsonl"] emit:^(NSString *json){
+      static os_log_t log;static dispatch_once_t once;dispatch_once(&once,^{log=os_log_create("com.wanpet.network","chat_stream");});os_log_info(log,"[wanpet.chat.stream] %{public}s",json.UTF8String);
+    }];
+    self.chatOperations=[NSOperationQueue new];self.chatOperations.maxConcurrentOperationCount=1;self.chatOperations.underlyingQueue=self.chatQueue;
+    self.chatForeground=UIApplication.sharedApplication.applicationState==UIApplicationStateActive;
+    __weak WanpetPlatform *weakSelf=self;
+    self.chatBackgroundObserver=[[NSNotificationCenter defaultCenter] addObserverForName:UIApplicationDidEnterBackgroundNotification object:nil queue:nil usingBlock:^(NSNotification *note){WanpetPlatform *s=weakSelf;if(s)dispatch_async(s.chatQueue,^{s.chatForeground=NO;for(WPChatStream *stream in s.chatStreams.allValues)[stream close:@"background"];});}];
+    self.chatForegroundObserver=[[NSNotificationCenter defaultCenter] addObserverForName:UIApplicationDidBecomeActiveNotification object:nil queue:nil usingBlock:^(NSNotification *note){WanpetPlatform *s=weakSelf;if(s)dispatch_async(s.chatQueue,^{s.chatForeground=YES;});}];
+  }
   return self;
+}
+- (NSArray<NSString *> *)supportedEvents { return @[@"WanpetChatStream"]; }
+- (void)stopObserving { dispatch_async(self.chatQueue,^{for(WPChatStream *stream in self.chatStreams.allValues)[stream close:@"cancelled"];}); }
+- (void)invalidate {
+  [[NSNotificationCenter defaultCenter] removeObserver:self.chatBackgroundObserver];[[NSNotificationCenter defaultCenter] removeObserver:self.chatForegroundObserver];
+  void (^cleanup)(void)=^{self.chatInvalidated=YES;for(WPChatStream *stream in self.chatStreams.allValues)[stream close:@"cancelled"];};
+  if(dispatch_get_specific(&WPChatQueueKey))cleanup();else dispatch_sync(self.chatQueue,cleanup);
+  [super invalidate];
+}
+RCT_REMAP_METHOD(startChatStream, startChatStreamId:(NSString *)connectionId turnId:(NSString *)turnId token:(NSString *)token after:(nonnull NSNumber *)after resolve:(RCTPromiseResolveBlock)resolve reject:(RCTPromiseRejectBlock)reject) {
+  if(!connectionId||!turnId||!token||![after isKindOfClass:NSNumber.class]){reject(@"INVALID_INPUT",@"Invalid chat stream",nil);return;}
+  dispatch_async(self.chatQueue,^{
+    NSRegularExpression *key=[NSRegularExpression regularExpressionWithPattern:@"^[A-Za-z0-9_-]{16,128}$" options:0 error:nil];
+    BOOL uuid=turnId.length==36&&[[NSUUID alloc] initWithUUIDString:turnId]&&[turnId isEqualToString:turnId.lowercaseString];
+    double cursor=after.doubleValue;
+    if([key numberOfMatchesInString:connectionId options:0 range:NSMakeRange(0,connectionId.length)]!=1||!uuid||!token.length||token.length>4096||[token rangeOfCharacterFromSet:[NSCharacterSet characterSetWithRange:NSMakeRange(33,94)].invertedSet].location!=NSNotFound||!isfinite(cursor)||cursor<0||cursor>9007199254740991.0||floor(cursor)!=cursor||self.chatStreams[connectionId]){reject(@"INVALID_INPUT",@"Invalid chat stream",nil);return;}
+    NSString *base=[self constantsToExport][@"apiBaseURL"];NSURLComponents *parts=[NSURLComponents componentsWithString:base];
+    BOOL allowed=[parts.scheme isEqualToString:@"https"];
+#if DEBUG
+    NSArray<NSString *> *octets=[parts.host componentsSeparatedByString:@"."];BOOL privateHost=octets.count==4;
+    for(NSString *octet in octets){NSInteger n=octet.integerValue;if(n<0||n>255||![octet isEqualToString:[@(n) stringValue]])privateHost=NO;}
+    if(privateHost){NSInteger first=[octets[0] integerValue],second=[octets[1] integerValue];privateHost=first==10||(first==172&&second>=16&&second<=31)||(first==192&&second==168);}
+    allowed=allowed||([parts.scheme isEqualToString:@"http"]&&(privateHost||[parts.host isEqualToString:@"localhost"]||[parts.host isEqualToString:@"127.0.0.1"])&&parts.port!=nil);
+#endif
+    if(!allowed||!parts.host.length||parts.user||parts.password||parts.query||parts.fragment||!parts.URL){reject(@"INVALID_ENDPOINT",@"Invalid chat endpoint",nil);return;}
+    if(self.chatInvalidated){reject(@"SSE_UNAVAILABLE",@"Chat stream unavailable",nil);return;}
+    if(!self.chatForeground){reject(@"STREAM_BACKGROUND",@"Open app to stream chat",nil);return;}
+    if(self.chatStreams.count>=4){reject(@"STREAM_LIMIT",@"Too many chat streams",nil);return;}
+    NSString *url=[[base stringByTrimmingCharactersInSet:[NSCharacterSet characterSetWithCharactersInString:@"/"]] stringByAppendingFormat:@"/me/pet/chat/%@/stream",turnId];
+    NSMutableURLRequest *request=[NSMutableURLRequest requestWithURL:[NSURL URLWithString:url]];
+    request.allHTTPHeaderFields=@{@"Authorization":[@"Bearer " stringByAppendingString:token],@"Accept":@"text/event-stream",@"Cache-Control":@"no-cache",@"Accept-Encoding":@"identity"};
+    if(cursor>0)[request setValue:[NSString stringWithFormat:@"%.0f",cursor] forHTTPHeaderField:@"Last-Event-ID"];
+    NSURLSessionConfiguration *config=[NSURLSessionConfiguration ephemeralSessionConfiguration];config.timeoutIntervalForRequest=45;config.HTTPShouldSetCookies=NO;config.URLCredentialStorage=nil;config.URLCache=nil;
+    __weak WanpetPlatform *weakSelf=self;
+    WPChatStream *stream=[[WPChatStream alloc] initWithId:connectionId trace:WPChatStreamTrace(turnId) request:request configuration:config queue:self.chatOperations headerTimeout:12 idleTimeout:45 diagnostic:^(NSDictionary *metadata){
+      [weakSelf.chatTiming record:metadata completion:nil];
+    } emit:^(NSDictionary *event){WanpetPlatform *s=weakSelf;if(s&&!s.chatInvalidated)[s sendEventWithName:@"WanpetChatStream" body:event];} complete:^{[weakSelf.chatStreams removeObjectForKey:connectionId];}];
+    self.chatStreams[connectionId]=stream;[stream start];resolve(nil);
+  });
+}
+RCT_REMAP_METHOD(stopChatStream, stopChatStreamId:(NSString *)connectionId resolve:(RCTPromiseResolveBlock)resolve reject:(RCTPromiseRejectBlock)reject) {
+  if(!connectionId){reject(@"INVALID_INPUT",@"Invalid chat stream",nil);return;}
+  dispatch_async(self.chatQueue,^{[self.chatStreams[connectionId] close:@"cancelled"];resolve(nil);});
+}
+RCT_REMAP_METHOD(recordChatTiming, recordChatTiming:(NSDictionary *)metadata resolve:(RCTPromiseResolveBlock)resolve reject:(RCTPromiseRejectBlock)reject) {
+  [self.chatTiming record:metadata completion:^(NSError *error){if(!error)resolve(nil);else reject([error.domain isEqualToString:@"WanpetChatTiming"]&&error.code==1?@"INVALID_CHAT_TIMING":@"CHAT_TIMING_STORAGE",@"Cannot persist chat timing",nil);}];
+}
+- (void)clearCity {
+  [self.locationManager stopUpdatingLocation];self.locationManager.delegate=nil;self.locationManager=nil;
+  [self.geocoder cancelGeocode];self.geocoder=nil;self.cityResolve=nil;self.cityReject=nil;
+}
+- (void)cityFailure:(NSString *)code {
+  if(self.cityReject)self.cityReject(code,@"City location unavailable",nil);[self clearCity];
+}
+RCT_REMAP_METHOD(locateCity, locateCityResolve:(RCTPromiseResolveBlock)resolve reject:(RCTPromiseRejectBlock)reject) {
+  dispatch_async(dispatch_get_main_queue(), ^{
+    if(self.cityResolve){reject(@"LOCATION_BUSY",@"City lookup in progress",nil);return;}
+    if(UIApplication.sharedApplication.applicationState!=UIApplicationStateActive){reject(@"LOCATION_UNAVAILABLE",@"Open the app to locate your city",nil);return;}
+    if(!CLLocationManager.locationServicesEnabled){reject(@"LOCATION_SERVICES_DISABLED",@"Enable location services to find your city",nil);return;}
+    self.cityResolve=resolve;self.cityReject=reject;self.locationManager=[CLLocationManager new];self.locationManager.delegate=self;self.locationManager.desiredAccuracy=kCLLocationAccuracyThreeKilometers;
+    CLAuthorizationStatus status=self.locationManager.authorizationStatus;
+    if(status==kCLAuthorizationStatusDenied||status==kCLAuthorizationStatusRestricted){[self cityFailure:@"LOCATION_DENIED"];return;}
+    if(status==kCLAuthorizationStatusNotDetermined)[self.locationManager requestWhenInUseAuthorization];else [self.locationManager requestLocation];
+    CLLocationManager *manager=self.locationManager;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,20*NSEC_PER_SEC),dispatch_get_main_queue(),^{if(self.locationManager==manager)[self cityFailure:@"LOCATION_TIMEOUT"];});
+  });
+}
+- (void)locationManagerDidChangeAuthorization:(CLLocationManager *)manager {
+  if(manager!=self.locationManager)return;
+  CLAuthorizationStatus status=manager.authorizationStatus;
+  if(status==kCLAuthorizationStatusAuthorizedWhenInUse||status==kCLAuthorizationStatusAuthorizedAlways)[manager requestLocation];
+  else if(status==kCLAuthorizationStatusDenied||status==kCLAuthorizationStatusRestricted)[self cityFailure:@"LOCATION_DENIED"];
+}
+- (void)locationManager:(CLLocationManager *)manager didFailWithError:(NSError *)error {if(manager==self.locationManager)[self cityFailure:error.code==kCLErrorDenied?@"LOCATION_DENIED":@"LOCATION_UNAVAILABLE"];}
+- (void)locationManager:(CLLocationManager *)manager didUpdateLocations:(NSArray<CLLocation *> *)locations {
+  if(manager!=self.locationManager||self.geocoder)return;
+  CLLocation *location=locations.lastObject;if(!location)return;
+  self.geocoder=[CLGeocoder new];
+  [self.geocoder reverseGeocodeLocation:location completionHandler:^(NSArray<CLPlacemark *> *places,NSError *error){dispatch_async(dispatch_get_main_queue(),^{
+    if(manager!=self.locationManager)return;
+    CLPlacemark *place=places.firstObject;NSString *name=place.locality?:place.administrativeArea;
+    if(error||!name.length||place.ISOcountryCode.length!=2){[self cityFailure:error?@"LOCATION_UNAVAILABLE":@"CITY_NOT_FOUND"];return;}
+    self.cityResolve(@{@"name":name,@"countryCode":place.ISOcountryCode,@"latitude":@(round(location.coordinate.latitude*10)/10),@"longitude":@(round(location.coordinate.longitude*10)/10)});[self clearCity];
+  });}];
+}
+RCT_REMAP_METHOD(saveImage, saveImageId:(NSString *)imageId token:(NSString *)token resolve:(RCTPromiseResolveBlock)resolve reject:(RCTPromiseRejectBlock)reject) {
+  NSString *base=[self constantsToExport][@"apiBaseURL"];
+  NSURLComponents *parts=[NSURLComponents componentsWithString:base];
+  BOOL allowed=[parts.scheme isEqualToString:@"https"];
+#if DEBUG
+  allowed=allowed||([parts.scheme isEqualToString:@"http"]&&([parts.host isEqualToString:@"localhost"]||[parts.host isEqualToString:@"127.0.0.1"])&&parts.port!=nil);
+#endif
+  if(!allowed||!parts.host.length||parts.user||parts.password||parts.fragment||parts.query||!parts.URL||imageId.length!=36||![[NSUUID alloc] initWithUUIDString:imageId]||![imageId isEqualToString:imageId.lowercaseString]||!token.length||token.length>4096||[token rangeOfCharacterFromSet:NSCharacterSet.controlCharacterSet].location!=NSNotFound){reject(@"INVALID_INPUT",@"Invalid image request",nil);return;}
+  NSString *url=[[base stringByTrimmingCharactersInSet:[NSCharacterSet characterSetWithCharactersInString:@"/"]] stringByAppendingFormat:@"/me/media/%@/content?preview=0",imageId];
+  void (^download)(void)=^{
+    NSMutableURLRequest *request=[NSMutableURLRequest requestWithURL:[NSURL URLWithString:url]];request.allHTTPHeaderFields=@{@"Authorization":[@"Bearer " stringByAppendingString:token]};
+    NSURLSessionConfiguration *config=[NSURLSessionConfiguration ephemeralSessionConfiguration];config.timeoutIntervalForRequest=20;config.timeoutIntervalForResource=20;config.HTTPShouldSetCookies=NO;config.URLCredentialStorage=nil;config.URLCache=nil;
+    WPRequest *delegate=[WPRequest new];delegate.resolve=resolve;delegate.reject=reject;delegate.data=[NSMutableData new];delegate.savePhoto=YES;
+    delegate.session=[NSURLSession sessionWithConfiguration:config delegate:delegate delegateQueue:nil];[[delegate.session dataTaskWithRequest:request] resume];
+  };
+  dispatch_async(dispatch_get_main_queue(),^{
+    PHAuthorizationStatus status=[PHPhotoLibrary authorizationStatusForAccessLevel:PHAccessLevelAddOnly];
+    if(status==PHAuthorizationStatusNotDetermined){[PHPhotoLibrary requestAuthorizationForAccessLevel:PHAccessLevelAddOnly handler:^(PHAuthorizationStatus result){if(result==PHAuthorizationStatusAuthorized||result==PHAuthorizationStatusLimited)download();else reject(@"PHOTO_PERMISSION_DENIED",@"Allow saving photos in Settings",nil);}];}
+    else if(status==PHAuthorizationStatusAuthorized||status==PHAuthorizationStatusLimited)download();
+    else reject(@"PHOTO_PERMISSION_DENIED",@"Allow saving photos in Settings",nil);
+  });
+}
+RCT_REMAP_METHOD(cacheAsset, cacheAssetURL:(NSString *)url token:(NSString *)token accountId:(NSString *)accountId version:(NSString *)version hash:(NSString *)hash bytes:(nonnull NSNumber *)bytes resolve:(RCTPromiseResolveBlock)resolve reject:(RCTPromiseRejectBlock)reject) {
+  NSURLComponents *parts=[NSURLComponents componentsWithString:url];
+  BOOL allowed=[parts.scheme isEqualToString:@"https"];
+#if DEBUG
+  allowed=allowed||([parts.scheme isEqualToString:@"http"]&&([parts.host isEqualToString:@"localhost"]||[parts.host isEqualToString:@"127.0.0.1"])&&parts.port!=nil);
+#endif
+  NSRegularExpression *sha=[NSRegularExpression regularExpressionWithPattern:@"^[a-f0-9]{64}$" options:0 error:nil];
+  if(!allowed||parts.user||parts.password||parts.fragment||parts.query||!parts.URL||![parts.path containsString:@"/me/content-assets/"]||![[NSUUID alloc] initWithUUIDString:accountId]||![[NSUUID alloc] initWithUUIDString:version]||[sha numberOfMatchesInString:hash options:0 range:NSMakeRange(0,hash.length)]!=1||bytes.integerValue<1||bytes.integerValue>4194304){reject(@"INVALID_INPUT",@"Invalid asset",nil);return;}
+  NSURL *root=[[[[NSFileManager defaultManager] URLsForDirectory:NSCachesDirectory inDomains:NSUserDomainMask].firstObject URLByAppendingPathComponent:@"WanpetContent"] URLByAppendingPathComponent:[NSString stringWithFormat:@"%@/%@",accountId,version]];
+  NSError *error=nil;if(![[NSFileManager defaultManager] createDirectoryAtURL:root withIntermediateDirectories:YES attributes:nil error:&error]){reject(@"STORAGE",@"Cannot cache asset",nil);return;}
+  NSMutableURLRequest *request=[NSMutableURLRequest requestWithURL:parts.URL];request.allHTTPHeaderFields=@{@"Authorization":[@"Bearer " stringByAppendingString:token]};
+  NSURLSessionConfiguration *config=[NSURLSessionConfiguration ephemeralSessionConfiguration];config.timeoutIntervalForResource=20;config.HTTPShouldSetCookies=NO;config.URLCredentialStorage=nil;config.URLCache=nil;
+  WPRequest *delegate=[WPRequest new];delegate.resolve=resolve;delegate.reject=reject;delegate.data=[NSMutableData new];delegate.assetFile=[root URLByAppendingPathComponent:[hash stringByAppendingString:@".png"]];delegate.assetHash=hash;delegate.assetBytes=bytes.integerValue;
+  delegate.session=[NSURLSession sessionWithConfiguration:config delegate:delegate delegateQueue:nil];[[delegate.session dataTaskWithRequest:request] resume];
 }
 - (void)clearRecording {
   self.recordingGeneration++;[self.recorder stop];self.recorder=nil;
@@ -77,7 +264,7 @@ RCT_REMAP_METHOD(stopRecording, stopRecordingResolve:(RCTPromiseResolveBlock)res
 RCT_REMAP_METHOD(cancelRecording, cancelRecordingResolve:(RCTPromiseResolveBlock)resolve reject:(RCTPromiseRejectBlock)reject) {
   dispatch_async(dispatch_get_main_queue(), ^{[self clearRecording];resolve(nil);});
 }
-+ (BOOL)requiresMainQueueSetup { return NO; }
++ (BOOL)requiresMainQueueSetup { return YES; }
 - (NSDictionary *)constantsToExport {
   NSString *base = [[NSBundle mainBundle] objectForInfoDictionaryKey:@"WanpetAPIBaseURL"];
 #if DEBUG
@@ -86,6 +273,10 @@ RCT_REMAP_METHOD(cancelRecording, cancelRecordingResolve:(RCTPromiseResolveBlock
   return @{@"apiBaseURL":base ?: @"", @"resourcePath":[NSBundle mainBundle].resourcePath ?: @""};
 }
 RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(nowMilliseconds) { return @([NSProcessInfo processInfo].systemUptime * 1000.0); }
+RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(cityPermission) {
+  CLAuthorizationStatus status=[CLLocationManager authorizationStatus];
+  return status==kCLAuthorizationStatusAuthorizedWhenInUse||status==kCLAuthorizationStatusAuthorizedAlways?@"granted":status==kCLAuthorizationStatusNotDetermined?@"undetermined":@"denied";
+}
 RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(newKey) {
   unsigned char bytes[24];
   if (SecRandomCopyBytes(kSecRandomDefault, sizeof(bytes), bytes) != errSecSuccess) return nil;

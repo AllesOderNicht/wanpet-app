@@ -17,6 +17,13 @@ import { SpeechService, cloudTranscriber } from './speech-service';
 import { ImageService } from './image-service';
 import { ImageController } from './image-controller';
 import { SeedreamProvider } from './seedream';
+import { CompanionService } from './companion-service';
+import { CompanionController } from './companion-controller';
+import { EnvironmentService } from './environment';
+import { ImportantMemoryService } from './important-memory';
+import { GenerationWorkflow } from './generation-workflow';
+import { ChatExpressions } from './chat-expressions';
+import { UtteranceService } from './utterances';
 
 type Request = { headers: Record<string, string | string[] | undefined>; ip?: string };
 type Response = { status(value: number): void };
@@ -113,12 +120,18 @@ class ApiController {
 @Module({})
 export class AppModule {
   static configure(config: Config): DynamicModule {
-    return { module: AppModule, controllers: [ApiController, ChatController, ImageController], providers: [
+    return { module: AppModule, controllers: [ApiController, ChatController, ImageController, CompanionController], providers: [
       { provide: 'WANPET_CONFIG', useValue: config },
       { provide: Database, useFactory: () => new Database({ datasources: { db: { url: config.databaseUrl } } }) }, GameService, CatLifeService,
+      { provide: EnvironmentService, inject: [GameService], useFactory: (game: GameService) => new EnvironmentService(game, config.companion?.weather) },
+      { provide: CompanionService, inject: [GameService, EnvironmentService, JevDecisions], useFactory: (game: GameService, environment: EnvironmentService, jev: JevDecisions) => new CompanionService(game, environment, jev, !!config.chat) },
+      { provide: UtteranceService, inject: [CompanionService], useFactory: (companion: CompanionService) => new UtteranceService(companion, config, config.chat ? new CodexPetAgent(config.chat) : undefined) },
+      { provide: ImportantMemoryService, inject: [CompanionService], useFactory: (companion: CompanionService) => new ImportantMemoryService(companion) },
+      { provide: GenerationWorkflow, inject: [CompanionService], useFactory: (companion: CompanionService) => new GenerationWorkflow(companion, config, config.images ? new SeedreamProvider(config.images) : undefined) },
       { provide: JevDecisions, useFactory: () => new JevDecisions(config.jev) },
       { provide: ImageService, inject: [GameService], useFactory: (game: GameService) => new ImageService(game, config, config.images ? new SeedreamProvider(config.images) : undefined) },
-      { provide: ChatService, inject: [GameService, CatLifeService, ImageService], useFactory: (game: GameService, cats: CatLifeService, images: ImageService) => new ChatService(game, cats, config, config.chat ? new CodexPetAgent(config.chat) : undefined, new Mem0Gateway(config), images) },
+      { provide: ChatExpressions, inject: [CompanionService, ImageService], useFactory: (companion: CompanionService, images: ImageService) => new ChatExpressions(companion, config, images) },
+      { provide: ChatService, inject: [GameService, CatLifeService, ImageService, CompanionService, ImportantMemoryService, GenerationWorkflow, ChatExpressions], useFactory: (game: GameService, cats: CatLifeService, images: ImageService, companion: CompanionService, memories: ImportantMemoryService, generation: GenerationWorkflow, expressions: ChatExpressions) => new ChatService(game, cats, config, config.chat ? new CodexPetAgent(config.chat) : undefined, new Mem0Gateway(config), images, companion, memories, generation, expressions) },
       { provide: SpeechService, inject: [GameService], useFactory: (game: GameService) => new SpeechService(game, config.speech ? cloudTranscriber(config.speech) : undefined) },
     ] };
   }

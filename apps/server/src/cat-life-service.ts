@@ -12,9 +12,12 @@ import { defaultPetProfile, profileContext } from './pet-profile';
 export class CatLifeService {
   constructor(@Inject(GameService) private game: GameService, @Inject(JevDecisions) private jev: JevDecisions) {}
   private async load(db: Transaction, identity: Identity) {
-    const pet = await db.pet.findFirst({ where: { player: { accountId: identity.accountId } }, include: {
+    const player = await db.player.findUnique({ where: { accountId: identity.accountId } });
+    const pets = await db.pet.findMany({ where: { playerId: player?.id ?? '00000000-0000-0000-0000-000000000000' }, select: { id: true } });
+    const petId = player?.activePetId ?? (pets.length === 1 ? pets[0]!.id : null);
+    const pet = petId ? await db.pet.findFirst({ where: { id: petId, player: { accountId: identity.accountId } }, include: {
       life: true, profile: true, player: { include: { trips: { orderBy: { startedAt: 'desc' }, take: 1 } } },
-    } });
+    } }) : null;
     if (!pet) throw new ApiError(409, 'PLAYER_NOT_INITIALIZED', 'Initialize your save first');
     const now = (await databaseNow(db)).getTime();
     const trip = pet.player.trips[0];
@@ -36,6 +39,7 @@ export class CatLifeService {
   async updateProfile(identity: Identity, key: string, input: PetProfileRequest) {
     return this.game.mutate<PetProfileView>(identity, key, 'pet.profile', input, async tx => {
       const current = await this.load(tx, identity);
+      if (await tx.petState.findUnique({ where: { petId: current.pet.id } })) throw new ApiError(409, 'PROFILE_VIA_CHAT', 'Change names and facts through chat');
       if (input.expectedRevision !== current.profile.revision) throw new ApiError(409, 'REVISION_CONFLICT', 'Refresh the pet profile');
       const data = { revision: current.profile.revision + 1, description: input.description, voice: input.voice, temperament: input.temperament, updatedAt: new Date(current.now) };
       await tx.petProfile.upsert({ where: { petId: current.pet.id }, create: { petId: current.pet.id, ...data }, update: data });
@@ -53,6 +57,7 @@ export class CatLifeService {
   async care(identity: Identity, key: string, input: PetCareRequest) {
     return this.game.mutate<PetCareResult>(identity, key, 'pet.care', input, async tx => {
       const current = await this.load(tx, identity);
+      if (await tx.petState.findUnique({ where: { petId: current.pet.id } })) throw new ApiError(409, 'CLIENT_PROTOCOL_RETIRED', 'Use the companion care endpoint');
       if (current.revision !== input.expectedRevision) throw new ApiError(409, 'REVISION_CONFLICT', 'Refresh pet care state');
       const next = applyCare(current.state, input);
       if (input.operation === 'feed' && input.source === 'inventory') {
@@ -77,6 +82,7 @@ export class CatLifeService {
     committed(tx: Transaction, view: CatLifeView, atHome: boolean, changed: boolean): Promise<void>;
   }) {
     const preview = await this.load(this.game.db, identity);
+    if (await this.game.db.petState.findUnique({ where: { petId: preview.pet.id } })) throw new ApiError(409, 'CLIENT_PROTOCOL_RETIRED', 'Use the server-driven companion protocol');
     const context = await this.decisionContext(preview);
     const replay = await this.game.db.idempotencyRecord.findUnique({ where: { accountId_operation_key: { accountId: identity.accountId, operation: 'pet.life', key } } });
     let selection: string | undefined;
@@ -88,6 +94,7 @@ export class CatLifeService {
     }
     return this.game.mutate<CatLifeView>(identity, key, 'pet.life', input, async tx => {
       await hooks?.guard(tx);
+      if (await tx.petState.findUnique({ where: { petId: preview.pet.id } })) throw new ApiError(409, 'CLIENT_PROTOCOL_RETIRED', 'Use the server-driven companion protocol');
       const current = await this.load(tx, identity);
       const room = await tx.chatRoom.findUnique({ where: { petId: current.pet.id } });
       if (room) await tx.$queryRaw`SELECT "petId" FROM "ChatRoom" WHERE "petId"=${current.pet.id}::uuid FOR UPDATE`;

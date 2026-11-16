@@ -16,6 +16,7 @@
 		A12000000000000000000003 /* wanpet.pck in Resources */ = {isa = PBXBuildFile; fileRef = A12000000000000000000004 /* wanpet.pck */; };
 		A22000000000000000000001 /* LXGWWenKai-Regular.ttf in Resources */ = {isa = PBXBuildFile; fileRef = A22000000000000000000002 /* LXGWWenKai-Regular.ttf */; };
 		A33000000000000000000001 /* WanpetGlassView.mm in Sources */ = {isa = PBXBuildFile; fileRef = A33000000000000000000002 /* WanpetGlassView.mm */; };
+		A44000000000000000000001 /* WanpetChatStream.mm in Sources */ = {isa = PBXBuildFile; fileRef = A44000000000000000000002 /* WanpetChatStream.mm */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -32,6 +33,7 @@
 		A12000000000000000000004 /* wanpet.pck */ = {isa = PBXFileReference; lastKnownFileType = file; name = wanpet.pck; path = WanpetMobile/wanpet.pck; sourceTree = "<group>"; };
 		A22000000000000000000002 /* LXGWWenKai-Regular.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; name = "LXGWWenKai-Regular.ttf"; path = "WanpetMobile/Fonts/LXGWWenKai-Regular.ttf"; sourceTree = "<group>"; };
 		A33000000000000000000002 /* WanpetGlassView.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; name = WanpetGlassView.mm; path = WanpetMobile/WanpetGlassView.mm; sourceTree = "<group>"; };
+		A44000000000000000000002 /* WanpetChatStream.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; name = WanpetChatStream.mm; path = WanpetMobile/WanpetChatStream.mm; sourceTree = "<group>"; };
 		ED297162215061F000B7C4FE /* JavaScriptCore.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = JavaScriptCore.framework; path = System/Library/Frameworks/JavaScriptCore.framework; sourceTree = SDKROOT; };
 /* End PBXFileReference section */
 
@@ -56,6 +58,7 @@
 				761780EC2CA45674006654EE /* AppDelegate.swift */,
 				A12000000000000000000002 /* WanpetPlatform.mm */,
 				A33000000000000000000002 /* WanpetGlassView.mm */,
+				A44000000000000000000002 /* WanpetChatStream.mm */,
 				13B07FB61A68108700A75B9A /* Info.plist */,
 				81AB9BB72411601600AC10FF /* LaunchScreen.storyboard */,
 				13B07FB81A68108700A75B9A /* PrivacyInfo.xcprivacy */,
@@ -263,6 +266,7 @@
 				761780ED2CA45674006654EE /* AppDelegate.swift in Sources */,
 				A12000000000000000000001 /* WanpetPlatform.mm in Sources */,
 				A33000000000000000000001 /* WanpetGlassView.mm in Sources */,
+				A44000000000000000000001 /* WanpetChatStream.mm in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

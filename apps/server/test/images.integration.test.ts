@@ -9,6 +9,7 @@ import { createApp } from '../src/bootstrap';
 import { loadConfig } from '../src/config';
 import { GameService, Identity } from '../src/service';
 import { ChatService } from '../src/chat-service';
+import { ChatExpressions } from '../src/chat-expressions';
 import { ImageService } from '../src/image-service';
 import { ImageProvider, ImageProviderError } from '../src/seedream';
 import { planPostcard, POSTCARD_STYLE } from '../src/postcard-images';
@@ -22,11 +23,19 @@ test('private images, budget ledger, durable generation and postcards', async t 
   const reference = join(root, 'reference.png'); await writeFile(reference, bytes);
   const config = loadConfig({ NODE_ENV: 'test', DATABASE_URL: url, PORT: '0', CLIENT_ORIGIN: 'http://localhost:5173', TOKEN_HUB_API_KEY: 'synthetic', PET_CHAT_ENABLED: 'true', PET_MEDIA_DIR: join(root, 'media'), SEEDREAM_API_KEY: 'synthetic', SEEDREAM_MODEL: 'doubao-seedream-test', SEEDREAM_UNIT_PRICE_FEN: '22', PET_IMAGE_REFERENCE_PATH: reference });
   let app = await createApp(config); await app.listen(0, '127.0.0.1');
+  app.get(ChatExpressions).selector = async () => 'calm';
   let game = app.get(GameService), db = game.db, images = app.get(ImageService), chats = app.get(ChatService);
   let calls = 0, downloads = 0, failDownloads = 0;
   let generate: ImageProvider['generate'] = async () => ({ url: 'https://test.tos-cn-beijing.volces.com/synthetic.jpg' });
   const provider: ImageProvider = { generate: async input => { calls++; return generate(input); }, download: async () => { downloads++; if (failDownloads-- > 0) throw new Error('temporary file failure'); return bytes; } };
   images.provider = provider;
+  const systemReference = (await images.store.normalize(bytes)).data;
+  const generateWithReference = provider.generate;
+  provider.generate = async input => {
+    assert.ok(input.references.length >= 1);
+    assert.deepEqual(input.references[0], systemReference);
+    return generateWithReference(input);
+  };
   const budgetCeiling = (await images.budget()).usedFen + 1000; config.images!.dailyBudgetFen = budgetCeiling;
   let behavior = async (r: AgentRequest) => { await r.text('收到。'); };
   chats.agent = { run: r => behavior(r) };
@@ -55,7 +64,7 @@ test('private images, budget ledger, durable generation and postcards', async t 
       const records = await db.idempotencyRecord.findMany({ where: { accountId: identity.accountId, operation: 'image.upload' } });
       assert.ok(!JSON.stringify(records).includes(bytes.toString('base64')));
     });
-    await t.test('pictures enter explicit Codex input and never enter the memory extractor', async () => {
+    await t.test('pictures enter explicit Codex input; neither image chat nor a normal follow-up triggers memory extraction', async () => {
       const captured: Array<{ scope: string; text: string; sourceTurnId: string }> = []; config.memory = { databaseUrl: url!, apiKey: 'synthetic' };
       chats.memory = { search: async () => [], extract: async (scope, text, sourceTurnId) => { captured.push({ scope, text, sourceTurnId }); return []; }, rebuild: async () => [], purge: async () => {}, close() {} };
       behavior = async r => { assert.ok(r.images?.length); assert.ok(JSON.parse(r.prompt).images.some((i: any) => i.id === upload)); await r.text('图片里是测试色块。'); };
@@ -65,8 +74,8 @@ test('private images, budget ledger, durable generation and postcards', async t 
       behavior = async r => { assert.ok(r.images?.length); await r.text('仍然可以查看近期图片。'); };
       const textTurn = await send('继续看刚才的图片');
       await wait(async () => !(await db.memoryTask.findUnique({ where: { turnId: textTurn } })));
-      assert.ok(captured.some(entry => entry.sourceTurnId === textTurn && entry.text === '继续看刚才的图片'));
-      assert.ok(captured.every(entry => entry.sourceTurnId !== turn));
+      assert.deepEqual(captured, []);
+      assert.equal(await db.memoryEntry.count({ where: { accountId: identity.accountId } }), 0);
       await chats.control(identity, randomUUID(), turn, 'delete');
       assert.equal((await http(`media/${upload}/content`)).status, 404);
       behavior = async r => { assert.equal(r.images?.length, 0); assert.ok(!r.prompt.includes(upload)); await r.text('图片已删除。'); };
@@ -79,6 +88,48 @@ test('private images, budget ledger, durable generation and postcards', async t 
       assert.equal((await http(`pet/images/${job.id}/confirm`, {}, other.accessToken)).status, 404);
       const key = randomUUID(); await Promise.all(Array.from({ length: 12 }, () => images.control(identity, key, job.id, 'confirm')));
       const done = await settled(turn); assert.equal(done.status, 'completed'); assert.equal(calls, before + 1); assert.ok(done.imageId);
+    });
+    await t.test('chat generation retains four private references after the system pet reference', async () => {
+      const ids: string[] = [];
+      for (let n = 0; n < 4; n++) ids.push((await images.upload(identity, randomUUID(), { data: bytes.toString('base64') })).body.id);
+      const privateReferences = await Promise.all(ids.map(id => images.store.read(id)));
+      generate = async input => {
+        assert.deepEqual(input.references, [systemReference, ...privateReferences]);
+        assert.match(input.prompt, /第一张参考图定义当前宠物/);
+        return { url: 'https://test.volces.com/references.jpg' };
+      };
+      behavior = async r => { await r.tool('generate_image', { prompt: '保留宠物身份，参考主人的四张图片', referenceIds: ids }); await r.text('正在画。'); };
+      assert.equal((await settled(await send('画一张宠物图', ids))).status, 'completed');
+      generate = async () => ({ url: 'https://test.volces.com/synthetic.jpg' });
+    });
+    await t.test('a missing system reference fails before reserving budget or calling the provider', async () => {
+      const path = config.images!.referencePath, before = calls, budget = (await images.budget()).usedFen;
+      try {
+        config.images!.referencePath = join(root, 'missing-reference.png');
+        const turn = await request(), job = await settled(turn);
+        assert.equal(job.status, 'failed'); assert.equal(job.error, 'IMAGE_REFERENCE_UNAVAILABLE');
+        assert.equal(calls, before); assert.equal((await images.budget()).usedFen, budget);
+        assert.equal(await db.imageCharge.count({ where: { jobId: job.id } }), 0);
+      } finally { config.images!.referencePath = path; }
+    });
+    await t.test('reserved image geometry survives confirmation and provider mismatch', async () => {
+      let submittedSize: { width: number; height: number } | undefined;
+      generate = async input => { submittedSize = input.size; return { url: 'https://test.volces.com/ratio.jpg' }; };
+      behavior = async r => { await r.tool('propose_image', { prompt: '横版水彩猫咪', referenceIds: [], aspectRatio: 'landscape' }); await r.text('好呀。'); };
+      const turn = await send('画一张3:4的猫'), reserved = await jobFor(turn);
+      assert.equal(reserved.status, 'proposed'); assert.equal(reserved.width, 1776); assert.equal(reserved.height, 2368);
+      const before = (await chats.history(identity)).turns.find(t => t.id === turn)!.imageJob!;
+      assert.equal(before.width, 1776); assert.equal(before.height, 2368);
+      await images.control(identity, randomUUID(), reserved.id, 'confirm');
+      const done = await settled(turn); assert.equal(done.status, 'completed');
+      assert.deepEqual(submittedSize, { width: 1776, height: 2368 });
+      const asset = await db.mediaAsset.findUniqueOrThrow({ where: { id: done.imageId! } });
+      assert.equal(asset.width, reserved.width); assert.equal(asset.height, reserved.height);
+      const meta = await sharp(await images.store.read(asset.id)).metadata();
+      assert.equal(meta.width, reserved.width); assert.equal(meta.height, reserved.height);
+      const after = (await chats.history(identity)).turns.find(t => t.id === turn)!.imageJob!;
+      assert.equal(after.width, before.width); assert.equal(after.height, before.height);
+      generate = async () => ({ url: 'https://test.tos-cn-beijing.volces.com/synthetic.jpg' });
     });
     await t.test('daily gift gate survives retries and refuses reference photos', async () => {
       const make = async (roll: number) => {
@@ -175,6 +226,7 @@ test('private images, budget ledger, durable generation and postcards', async t 
       const queued = await fixture('queued'), saving = await fixture('saving'), previousDownloads = downloads;
       await db.$disconnect();
       app = await createApp(config); await app.listen(0, '127.0.0.1');
+      app.get(ChatExpressions).selector = async () => 'calm';
       game = app.get(GameService); db = game.db; images = app.get(ImageService); images.provider = provider; chats = app.get(ChatService); chats.agent = { run: r => behavior(r) };
       await images.tick(); assert.equal((await db.imageJob.findUniqueOrThrow({ where: { id: job.id } })).status, 'unknown');
       await wait(async () => await db.imageJob.count({where:{id:{in:[queued.id,saving.id]},status:'completed'}}) === 2);

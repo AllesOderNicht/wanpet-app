@@ -1,29 +1,44 @@
 import React,{useEffect,useRef,useState} from 'react';
-import {AppState,Image,Modal,Pressable,ScrollView,StyleSheet,Text,View} from 'react-native';
+import {AppState,Image,Pressable,ScrollView,StyleSheet,Text,View} from 'react-native';
 import {launchCamera,launchImageLibrary} from 'react-native-image-picker';
-import type {ImageJobView,MediaView,PostcardView,ImageBudgetView} from '../../../../packages/contracts/src/index';
+import type {ImageJobView,MediaView,ImageBudgetView} from '../../../../packages/contracts/src/index';
 import {Session} from '../session/Session';
 import type {PlatformBridge} from '../session/platform';
 import * as wire from '../session/image-wire';
-import {Action,Copy,Postcard,colors,s} from './shared';
+import {Action,bodyFont,Copy,Postcard,catalog,formatDate,colors,s} from './shared';
+import {PetLoading} from '../components/PetLoading';
+import {ChatIcon} from '../components/chat/ChatIcon';
+import {isPainting, useTravelPostcards} from './useTravelPostcards';
+import {ImageViewer} from '../components/chat/ImageViewer';
 
-export const imageErrors:Record<string,string>={IMAGE_GENERATION_NOT_CONFIGURED:'生图服务待配置，看图和文字聊天仍可使用。',IMAGE_BUDGET_EXHAUSTED:'今天的绘图额度已用完，明天再画吧。',IMAGE_PROVIDER_LIMIT:'绘图服务繁忙，请稍后手动重试。',IMAGE_PROVIDER_FAILED:'这次没有画成功，可以手动重试。',IMAGE_RESULT_UNKNOWN:'暂时无法确认是否已经生成，再次生成可能再次计费。',IMAGE_SAVE_FAILED:'图片未能保存，可以手动重新生成。',IMAGE_REFERENCE_UNAVAILABLE:'参考图片暂不可用。',IMAGE_TOO_LARGE:'每张图片最多 10 MiB。',INVALID_IMAGE:'请选择有效的 JPEG、PNG、WebP 或支持的 HEIC 图片。',IMAGE_NOT_FOUND:'这张图片已删除或不可用，请重新选择。',IMAGE_UPLOAD_LIMIT:'待发送图片太多，请先移除不用的图片。'};
-export function Picture({session,image,small=false}:{session:Session;image:MediaView;small?:boolean}) {
+export const imageErrors:Record<string,string>={INVALID_IMAGE_SIZE:'这个图片尺寸暂不支持，请换个比例。',IMAGE_GENERATION_NOT_CONFIGURED:'生图服务待配置，看图和文字聊天仍可使用。',IMAGE_BUDGET_EXHAUSTED:'今天的绘图额度已用完，明天再画吧。',IMAGE_PROVIDER_LIMIT:'绘图服务繁忙，请稍后手动重试。',IMAGE_PROVIDER_FAILED:'这次没有画成功，可以手动重试。',IMAGE_RESULT_UNKNOWN:'暂时无法确认是否已经生成，再次生成可能再次计费。',IMAGE_SAVE_FAILED:'图片未能保存，可以手动重新生成。',IMAGE_REFERENCE_UNAVAILABLE:'参考图片暂不可用。',IMAGE_TOO_LARGE:'每张图片最多 10 MiB。',INVALID_IMAGE:'请选择有效的 JPEG、PNG、WebP 或支持的 HEIC 图片。',IMAGE_NOT_FOUND:'这张图片已删除或不可用，请重新选择。',IMAGE_UPLOAD_LIMIT:'待发送图片太多，请先移除不用的图片。'};
+export function Picture({session,image,small=false,fill=false,onDelete,open:requestedOpen=false,onClose,onOpen,postcard=false,download=false,label="查看图片"}:{session:Session;image:MediaView;small?:boolean;fill?:boolean;onDelete?:()=>void;open?:boolean;onClose?:()=>void;onOpen?:()=>void;postcard?:boolean;download?:boolean;label?:string}) {
  const[open,setOpen]=useState(false),[failed,setFailed]=useState(false);
- return <><Pressable accessibilityRole="button" accessibilityLabel="查看图片" onPress={()=>setOpen(true)} style={{maxWidth:'100%'}}>
-  <Image source={session.imageSource(image.id)} resizeMode="contain" onError={()=>setFailed(true)} style={{width:small?92:260,height:small?82:Math.min(240,260*image.height/image.width),borderRadius:8,backgroundColor:'#eee7da'}}/>
-  {failed&&<Copy>图片暂时无法加载</Copy>}
- </Pressable><Modal visible={open} transparent animationType="fade" onRequestClose={()=>setOpen(false)}><View style={styles.viewer}><Action label="关闭图片" onPress={()=>setOpen(false)}/><ScrollView contentContainerStyle={{flexGrow:1,justifyContent:'center'}} maximumZoomScale={4} minimumZoomScale={1}><Image accessibilityLabel="图片原图" source={session.imageSource(image.id,false)} resizeMode="contain" style={{width:'100%',height:500}}/></ScrollView></View></Modal></>;
+ useEffect(()=>setFailed(false),[image.id]);
+ function close(){setOpen(false);onClose?.();}
+ return <><Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityActions={onDelete?[{name:'delete',label:'删除这段对话'}]:undefined} onAccessibilityAction={event=>{if(event.nativeEvent.actionName==='delete')onDelete?.();}} onPress={()=>onOpen?onOpen():setOpen(true)} style={fill?StyleSheet.absoluteFill:postcard?{width:'100%'}:{maxWidth:'100%'}}>
+  <Image source={session.imageSource(image.id)} resizeMode={fill||postcard?'cover':'contain'} onError={()=>setFailed(true)} style={fill?styles.fillImage:postcard?{width:'100%',height:undefined,aspectRatio:small?1.14:onOpen?1.7:1.48,borderRadius:7,backgroundColor:colors.slip}:{width:small?92:260,height:small?82:Math.min(300,260*image.height/image.width),borderRadius:small?12:16,backgroundColor:colors.slip}}/>
+  {failed&&<View style={styles.imageError}><Text style={styles.note}>图片未能加载</Text></View>}
+ </Pressable><ImageViewer session={session} image={image} visible={open||requestedOpen} onClose={close} download={download}/></>;
 }
-export function ImageTask({session,job,busy,write}:{session:Session;job:ImageJobView;busy:boolean;write:(path:string)=>void}) {
- const pending=['queued','submitted','saving'].includes(job.status);
+export function ImageTask({session,job,busy,write,onDelete,active=true}:{session:Session;job:ImageJobView;busy:boolean;write:(path:string)=>void;onDelete?:()=>void;active?:boolean}) {
+ const pending=['queued','submitted','saving'].includes(job.status),proposed=job.status==='proposed';
+ const aspect=(job.width&&job.height?job.width/job.height:job.image?job.image.width/job.image.height:1);
+ const[ratio]=useState(()=>aspect);
+ const failed=['failed','unknown','fallback'].includes(job.status);
+ const label=job.status==='cancelled'?'已取消':job.status==='unknown'?'结果待确认，重试可能再次计费':failed?'这次没有画好':'';
  return <View style={styles.task}>
-  {job.image&&<Picture session={session} image={job.image}/>}
-  <Copy style={styles.note}>{job.origin==='gift'?'它送来的一幅画 · ':''}{job.status==='proposed'?'想为你画：'+job.prompt:job.status==='queued'?'图片已排队':job.status==='submitted'?'正在绘图…':job.status==='saving'?'正在保存图片…':job.status==='completed'?'生成图片':job.status==='cancelled'?'已取消图片任务':imageErrors[job.error??'']??'这次没有完成绘图。'}</Copy>
-  {job.status==='proposed'&&!!job.referenceIds?.length&&<><Copy>将使用这些参考图片：</Copy><View style={[styles.row,{flexWrap:'wrap'}]}>{job.referenceIds.map(id=><Picture key={id} session={session} image={{id,width:1,height:1,kind:'upload'}} small/>)}</View></>}
-  {job.status==='proposed'&&<Action label="好呀，画一张" disabled={busy} onPress={()=>write(`/me/pet/images/${job.id}/confirm`)}/>}
-  {(pending||job.status==='proposed')&&<Action label={job.status==='proposed'?'这次不画':'取消等待图片'} disabled={busy} onPress={()=>write(`/me/pet/images/${job.id}/cancel`)}/>}
-  {['failed','unknown'].includes(job.status)&&['request','proposal'].includes(job.origin)&&<Action label="重新生成图片" disabled={busy} onPress={()=>write(`/me/pet/images/${job.id}/retry`)}/>}
+  <View style={[styles.imageFrame,{aspectRatio:ratio}]}>
+   {job.image?<Picture session={session} image={job.image} fill download onDelete={onDelete}/>:null}
+   {!job.image&&<View pointerEvents="box-none" style={styles.frameCenter}>
+    {pending&&<PetLoading size={110} active={active} accessibilityLabel="正在生成图片"/>}
+    {!!label&&<Text accessibilityRole={failed?'alert':'text'} style={styles.imageStatus}>{label}</Text>}
+    {proposed&&<Action label="好呀，画一张" disabled={busy} onPress={()=>write(`/me/pet/images/${job.id}/confirm`)}/>}
+    {failed&&['request','proposal'].includes(job.origin)&&<Action label="重新生成图片" disabled={busy} onPress={()=>write(`/me/pet/images/${job.id}/retry`)}/>}
+   </View>}
+   {(pending||proposed)&&<Pressable accessibilityRole="button" accessibilityLabel={proposed?'这次不画':'取消等待图片'} disabled={busy} onPress={()=>write(`/me/pet/images/${job.id}/cancel`)} style={styles.cancelImage}><View style={styles.cancelFace}><ChatIcon name="close" size={18}/></View></Pressable>}
+  </View>
+
  </View>;
 }
 export function ImageBudget({session}:{session:Session}){
@@ -35,14 +50,15 @@ export function ImageBudget({session}:{session:Session}){
  },[session]);
  return value?<Copy style={styles.note}>今日共享绘图额度还剩 ¥{(Math.max(0,value.limitFen-value.usedFen)/100).toFixed(2)} · {new Date(value.resetsAt).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})} 重置</Copy>:null;
 }
-type DraftImage={key:string;uri:string;data:string;asset?:MediaView;error?:string};
-export function useImageDraft(session:Session,platform:PlatformBridge,current:()=>boolean) {
+type DraftImage={key:string;uri:string;data:string;asset?:MediaView;error?:string;previewFailed?:boolean};
+export function useImageDraft(session:Session,platform:PlatformBridge,current:()=>boolean,identity:string) {
  const[items,setItems]=useState<DraftImage[]>([]),[working,setWorking]=useState(false),[error,setError]=useState('');
  const removed=useRef(new Set<string>()),busy=useRef(false),all=useRef<DraftImage[]>([]);all.current=items;
+ useEffect(()=>{setItems([]);setError('');setWorking(false);removed.current.clear();busy.current=false;},[identity]);
  async function upload(item:DraftImage){
   try{const result=await session.imageUpload(item.data,item.key);if(!wire.media(result))throw new Error('INVALID_RESPONSE');if(!current())return;
    if(removed.current.has(item.key)){void session.discardImage(result.id,platform.newKey()).catch(()=>{});return;}
-   setItems(previous=>previous.map(p=>p.key===item.key?{...p,asset:result,error:undefined,data:''}:p));
+   setItems(previous=>previous.map(p=>p.key===item.key?{...p,asset:result,error:undefined,previewFailed:false,data:''}:p));
   }catch(e){if(current())setItems(previous=>previous.map(p=>p.key===item.key?{...p,error:imageErrors[e instanceof Error?e.message:'']??'上传中断，可以重试。'}:p));}
  }
  async function pick(camera:boolean){
@@ -55,23 +71,52 @@ export function useImageDraft(session:Session,platform:PlatformBridge,current:()
    setItems(previous=>[...previous,...picked]);for(const item of picked)await upload(item);
   }catch(e){if(current())setError(e instanceof Error?e.message:'无法选择图片。');}finally{busy.current=false;if(current())setWorking(false);}
  }
- async function retry(item:DraftImage){if(busy.current)return;busy.current=true;setWorking(true);try{await upload(item);}finally{busy.current=false;if(current())setWorking(false);}}
+ async function retry(item:DraftImage){if(busy.current)return;busy.current=true;setWorking(true);setItems(previous=>previous.map(p=>p.key===item.key?{...p,error:undefined}:p));try{await upload(item);}finally{busy.current=false;if(current())setWorking(false);}}
  function remove(item:DraftImage){removed.current.add(item.key);setItems(previous=>previous.filter(p=>p.key!==item.key));if(item.asset)void session.discardImage(item.asset.id,platform.newKey()).catch(()=>{});}
  function clear(){setItems([]);setError('');removed.current.clear();}
- const controls=<><View style={styles.row}><Action label="选图片" disabled={working||items.length>=4} onPress={()=>{void pick(false);}}/><Action label="拍照片" disabled={working||items.length>=4} onPress={()=>{void pick(true);}}/>{working&&<Copy>正在上传图片…</Copy>}</View>
+ function previewState(item:DraftImage,failed:boolean){
+  if(!current())return;
+  setItems(previous=>{
+   const currentItem=previous.find(p=>p.key===item.key&&p.asset?.id===item.asset?.id);
+   if(!currentItem||!!currentItem.previewFailed===failed)return previous;
+   return previous.map(p=>p===currentItem?{...p,previewFailed:failed}:p);
+  });
+ }
+ const previews=<>
   {!!error&&<Text accessibilityRole="alert" style={s.alertCopy}>{error}</Text>}
-  {!!items.length&&<ScrollView horizontal><View style={styles.row}>{items.map(item=><View key={item.key} style={{width:105,gap:4}}><Image source={{uri:item.uri}} style={{width:96,height:72,borderRadius:6}}/><Action label="移除图片" onPress={()=>remove(item)}/>{item.error?<><Copy style={styles.note}>{item.error}</Copy><Action label="重试上传" disabled={working} onPress={()=>{void retry(item);}}/></>:<Copy style={styles.note}>{item.asset?'已上传':'上传中…'}</Copy>}</View>)}</View></ScrollView>}
+  {!!items.length&&<ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.previewRow}>{items.map(item=><View key={item.key} style={styles.preview}>
+   <Image key={item.asset?.id??item.uri} accessibilityLabel="待发送图片" source={item.asset&&session.state.account?session.imageSource(item.asset.id):{uri:item.uri}} resizeMode="cover" onError={()=>previewState(item,true)} onLoad={()=>previewState(item,false)} style={styles.previewImage}/>
+   {item.previewFailed&&<View pointerEvents="none" style={styles.imageError}><Text style={styles.note}>预览暂不可用</Text></View>}
+   <Pressable accessibilityRole="button" accessibilityLabel="移除图片" onPress={()=>remove(item)} style={styles.remove}><View style={styles.cancelFace}><ChatIcon name="close" size={15}/></View></Pressable>
+   {item.error?<Pressable accessibilityRole="button" accessibilityLabel="重试上传" disabled={working} onPress={()=>{void retry(item);}} style={styles.uploadState}><Text style={styles.uploadStateText}>重试上传</Text></Pressable>:!item.asset?<View pointerEvents="none" style={styles.uploading}><PetLoading size={52} accessibilityLabel="正在上传图片"/></View>:null}
+  </View>)}</ScrollView>}
  </>;
- return {items,working,controls,clear,ready:items.every(i=>!!i.asset),ids:items.flatMap(i=>i.asset?[i.asset.id]:[])};
+ return {items,working,error,previews,pick,clear,ready:items.every(i=>!!i.asset),ids:items.flatMap(i=>i.asset?[i.asset.id]:[])};
 }
-export function PostcardPictures({session,theme,tripId,latest=false,children}:{session:Session;theme?:string;tripId?:string;latest?:boolean;children?:React.ReactNode}){
- const[items,setItems]=useState<PostcardView[]>([]),[before,setBefore]=useState<string|null>(null),[error,setError]=useState('');
- const owner=session.state.account?.id,alive=useRef(true),older=useRef<PostcardView[]>([]);
- useEffect(()=>{alive.current=true;let timer:ReturnType<typeof setTimeout>;
-  const poll=async()=>{try{if(AppState.currentState==='active'){const result=await session.chatRead('/me/postcards');if(!wire.postcards(result))throw new Error('INVALID_RESPONSE');if(alive.current&&session.state.account?.id===owner){setItems([...result.items,...older.current.filter(p=>!result.items.some(n=>n.tripId===p.tripId))]);if(!older.current.length)setBefore(result.before);setError('');}}}catch{if(alive.current)setError('明信片暂时未能同步。');}if(alive.current)timer=setTimeout(poll,1000);};void poll();return()=>{alive.current=false;clearTimeout(timer);};
- },[session,owner]);
- const shown=items.filter(p=>p.claimed&&(!tripId||p.tripId===tripId)&&(!theme||p.theme===theme)).slice(0,latest?1:undefined);
- async function more(){if(!before)return;try{const result=await session.chatRead('/me/postcards?before='+before);if(!wire.postcards(result))throw new Error();if(alive.current&&session.state.account?.id===owner){older.current=[...older.current,...result.items];setItems(previous=>[...previous,...result.items.filter(p=>!previous.some(n=>n.tripId===p.tripId))]);setBefore(result.before);}}catch{setError('明信片暂时未能同步。');}}
- return <>{shown.length?shown.map(p=><View key={p.tripId} style={styles.card}>{p.job.image?<Picture session={session} image={p.job.image}/>:<Postcard itemId={p.theme} date={p.createdAt}/>}<Copy style={styles.note}>{['queued','submitted','saving'].includes(p.job.status)?'明信片绘制中，旅行奖励已领取':p.job.image?'旅途明信片 · '+new Date(p.createdAt).toLocaleDateString():'旅途明信片 · 原创插画'}</Copy></View>):children}{!latest&&before&&<Action label="查看更多明信片" onPress={()=>{void more();}}/>}{!!error&&<Copy>{error}</Copy>}</>;
+type PostcardProps = {session: Session; theme?: string; tripId?: string; latest?: boolean; children?: React.ReactNode};
+export function PostcardPictures(props: PostcardProps) {
+  return <ReturnPostcards key={props.session.state.account?.id} {...props}/>;
 }
-const styles=StyleSheet.create({row:{flexDirection:'row',gap:8,alignItems:'center'},task:{gap:5,padding:10,borderRadius:10,backgroundColor:'#fffaf0'},note:{fontSize:11,lineHeight:18,color:colors.muted},viewer:{flex:1,padding:24,paddingTop:60,backgroundColor:'#f9f2e5'},card:{alignItems:'center',padding:12,gap:8,backgroundColor:'#fffdf6',borderRadius:8,marginVertical:8}});
+
+function ReturnPostcards({session, theme, tripId, latest, children}: PostcardProps) {
+  const {history, readError, moreError, readingMore, more} = useTravelPostcards(session);
+  const matching = (history?.items ?? []).filter(p => p.claimed && (!theme || p.theme === theme) && (!tripId || p.tripId === tripId));
+  const shown = latest ? matching.slice(0, 1) : matching;
+  return <>
+    {shown.length ? shown.map(p => {
+      const quantity = session.state.snapshot?.collection?.find(item => item.itemId === p.theme)?.quantity ?? 1;
+      return <View key={p.tripId}>
+        {p.job.image ? <View style={styles.card}>
+          <Picture session={session} image={p.job.image} postcard/>
+          <View style={s.cardCaption}><Text style={s.cardTitle}>{catalog[p.theme]?.name ?? '旅途明信片'}</Text>
+            <Copy style={styles.note}>{formatDate(p.createdAt)}{quantity > 1 ? ` · ×${quantity}` : ''}</Copy>
+          </View>
+        </View> : <Postcard itemId={p.theme} date={p.createdAt} quantity={quantity}/>}
+        {isPainting(p) && <Copy style={styles.note}>明信片绘制中，旅行奖励已领取</Copy>}
+      </View>;
+    }) : children}
+    {!latest && history?.before && <Action label={readingMore ? '正在读取明信片…' : '查看更多明信片'} busy={readingMore} onPress={() => {void more();}}/>}
+    {(readError || moreError) && <Text accessibilityRole="alert" style={styles.note}>明信片暂时未能同步。</Text>}
+  </>;
+}
+const styles=StyleSheet.create({row:{flexDirection:'row',gap:8,alignItems:'center'},task:{width:'100%',maxWidth:292,alignSelf:'flex-start'},imageFrame:{width:'100%',overflow:'hidden',borderRadius:16,backgroundColor:colors.slip},fillImage:{width:'100%',height:'100%'},frameCenter:{...StyleSheet.absoluteFillObject,justifyContent:'center',alignItems:'center',padding:30,gap:7},imageStatus:{fontFamily:bodyFont,fontSize:13,lineHeight:22,color:colors.muted,textAlign:'center',backgroundColor:colors.slip+'e8',paddingHorizontal:10,paddingVertical:3,borderRadius:8},cancelImage:{position:'absolute',top:2,right:2,width:44,height:44,alignItems:'center',justifyContent:'center'},cancelFace:{width:25,height:25,borderRadius:13,backgroundColor:colors.lift+'ed',alignItems:'center',justifyContent:'center'},imageError:{...StyleSheet.absoluteFillObject,alignItems:'center',justifyContent:'center',backgroundColor:colors.slip+'e8'},note:{fontFamily:bodyFont,fontSize:12,lineHeight:19,color:colors.muted},card:{borderWidth:.8,borderColor:'#ddb980',alignItems:'stretch',padding:12,gap:8,backgroundColor:colors.lift,borderRadius:8,marginVertical:8},previewRow:{gap:8,padding:12,paddingBottom:4},preview:{width:88,height:88,borderRadius:13,overflow:'hidden'},previewImage:{width:88,height:88},remove:{position:'absolute',right:-4,top:-4,width:44,height:44,alignItems:'center',justifyContent:'center'},uploading:{position:'absolute',left:0,bottom:0},uploadState:{position:'absolute',left:0,right:0,bottom:0,minHeight:25,justifyContent:'center',alignItems:'center',backgroundColor:colors.ink+'d9'},uploadStateText:{fontFamily:bodyFont,color:colors.lift,fontSize:11,lineHeight:19}});

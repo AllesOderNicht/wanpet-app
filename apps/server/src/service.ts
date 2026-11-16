@@ -1,11 +1,13 @@
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { randomUUID } from 'node:crypto';
 import type { AuthResponse, SessionResponse, ClaimTripResponse, PlayerSnapshot, StartTripRequest, StartTripResponse } from '@wanpet/contracts' with { 'resolution-mode': 'import' };
 import { Database, databaseNow, MIGRATIONS, Transaction } from './database';
 import { ApiError } from './errors';
 import { digest, Passwords, token } from './security';
 import { rollTripRewards, storedRewards, TEST_TRIP, tripView } from './travel';
 import { planPostcard } from './postcard-images';
+import { interruptForTravel } from './life-executor';
 import type { Config } from './config';
 
 const STARTER = { version: 'starter-v1', speciesId: 'test_species', nickname: '测试宠物', items: [{ itemId: 'test_food', quantity: 3 }, { itemId: 'test_supply', quantity: 1 }] };
@@ -57,7 +59,7 @@ export class GameService {
     if (!found || (found.expiresAt && found.expiresAt <= await databaseNow(this.db))) throw unauthorized();
     return { accountId: found.accountId, sessionId: found.id };
   }
-  private async validateSession(tx: Transaction, identity: Identity) {
+  async validateSession(tx: Transaction, identity: Identity) {
     const found = await tx.session.findFirst({ where: { id: identity.sessionId, accountId: identity.accountId, OR: [{ expiresAt: null }, { expiresAt: { gt: await databaseNow(tx) } }] } });
     if (!found) throw unauthorized();
   }
@@ -92,16 +94,17 @@ export class GameService {
   }
   async snapshotIn(tx: Transaction, accountId: string, claimingTripId?: string): Promise<PlayerSnapshot> {
     const player = await tx.player.findUnique({ where: { accountId }, include: {
-      account: { select: { username: true } }, pet: true, inventory: { orderBy: { itemId: 'asc' } }, grant: true,
+      account: { select: { username: true } }, pets: { orderBy: { id: 'asc' } }, inventory: { orderBy: { itemId: 'asc' } }, grant: true,
       trips: { where: { claimedAt: null, ...(claimingTripId ? { id: { not: claimingTripId } } : {}) }, take: 1 },
       collection: { orderBy: { itemId: 'asc' } },
     } });
     if (!player) throw new ApiError(409, 'PLAYER_NOT_INITIALIZED', 'Initialize your save first');
-    if (!player.pet || !player.grant) throw new Error('Incomplete player save');
-    const now = await databaseNow(tx), activeTrip = player.trips[0] ? tripView(player.trips[0], now) : null;
+    const pet = player.pets.find(p => p.id === player.activePetId) ?? (player.pets.length === 1 ? player.pets[0] : undefined);
+    if (!pet || !player.grant) throw new Error('Incomplete or ambiguous player save');
+    const now = await databaseNow(tx), activeTrip = player.trips[0] && (!player.trips[0].petId || player.trips[0].petId === pet.id) ? tripView(player.trips[0], now) : null;
     return {
       player: { id: player.id, accountId, username: player.account.username }, revision: player.revision, serverNow: now.toISOString(), configVersion: player.grant.configVersion,
-      pet: { id: player.pet.id, speciesId: player.pet.speciesId, nickname: player.pet.nickname, status: activeTrip?.status === 'TRAVELING' ? 'TRAVELING' : 'AT_HOME' },
+      pet: { id: pet.id, speciesId: pet.speciesId, nickname: pet.nickname, status: activeTrip?.status === 'TRAVELING' ? 'TRAVELING' : 'AT_HOME' },
       inventory: player.inventory.map(({ itemId, quantity }) => ({ itemId, quantity })),
       collection: player.collection.map(({ itemId, quantity, firstCollectedAt }) => ({ itemId, quantity, firstCollectedAt: firstCollectedAt.toISOString() })), activeTrip,
     };
@@ -132,39 +135,45 @@ export class GameService {
     const result = await this.mutate(identity, key, 'initialize', {}, async tx => {
       const existing = await tx.player.findUnique({ where: { accountId: identity.accountId } });
       if (!existing) {
-        await tx.player.create({ data: {
+        const petId = randomUUID();
+        const created = await tx.player.create({ data: {
           accountId: identity.accountId,
-          pet: { create: { speciesId: STARTER.speciesId, nickname: STARTER.nickname } },
+          pets: { create: { id: petId, speciesId: STARTER.speciesId, nickname: STARTER.nickname } },
           inventory: { create: STARTER.items },
           grant: { create: { configVersion: STARTER.version, items: STARTER.items } },
         } });
+        await tx.player.update({ where: { id: created.id }, data: { activePetId: petId } });
       }
       return { status: existing ? 200 : 201, body: await this.snapshotIn(tx, identity.accountId) };
     });
     return { status: result.status, snapshot: result.body };
   }
   async startTrip(identity: Identity, key: string, input: StartTripRequest) {
-    return this.mutate<StartTripResponse>(identity, key, 'trip.start', input, async tx => {
-      const player = await tx.player.findUnique({ where: { accountId: identity.accountId } });
-      if (!player) throw new ApiError(409, 'PLAYER_NOT_INITIALIZED', 'Initialize your save first');
-      if (await tx.trip.findFirst({ where: { playerId: player.id, claimedAt: null } })) throw new ApiError(409, 'ACTIVE_TRIP_EXISTS', 'Claim the existing trip before starting another');
-      if (input.expectedRevision !== player.revision) throw new ApiError(409, 'REVISION_CONFLICT', 'Refresh your save before preparing a trip');
-      for (const itemId of input.loadoutItemIds) {
-        const consumed = await tx.inventory.updateMany({ where: { playerId: player.id, itemId, quantity: { gte: 1 } }, data: { quantity: { decrement: 1 } } });
-        if (consumed.count !== 1) throw new ApiError(409, 'INSUFFICIENT_INVENTORY', 'A selected item is unavailable');
-      }
-      const now = await databaseNow(tx);
-      const trip = await tx.trip.create({ data: {
-        playerId: player.id, configVersion: TEST_TRIP.version, destinationId: TEST_TRIP.destinationId,
-        loadout: input.loadoutItemIds, rewards: rollTripRewards(), startedAt: now,
-        returnAt: new Date(now.getTime() + TEST_TRIP.durationSeconds * 1000),
-      } });
-      await tx.tripLedger.create({ data: { tripId: trip.id, kind: 'DEPARTURE', items: input.loadoutItemIds.map(itemId => ({ itemId, quantity: -1 })) } });
-      const pet = await tx.pet.findUniqueOrThrow({ where: { playerId: player.id } });
-      await planPostcard(tx, { tripId: trip.id, accountId: identity.accountId, petId: pet.id, speciesId: pet.speciesId, destination: trip.destinationId, theme: storedRewards(trip.rewards).find(r => r.collectible)!.itemId }, undefined, !!this.config?.images);
-      await tx.player.update({ where: { id: player.id }, data: { revision: { increment: 1 } } });
-      return { status: 201, body: { trip: tripView(trip, now), snapshot: await this.snapshotIn(tx, identity.accountId) } };
-    });
+    return this.mutate<StartTripResponse>(identity, key, 'trip.start', input, tx => this.startTripIn(tx, identity, input));
+  }
+  /** Caller holds the account lock and validates the session in the same transaction. */
+  async startTripIn(tx: Transaction, identity: Identity, input: StartTripRequest) {
+    const player = await tx.player.findUnique({ where: { accountId: identity.accountId } });
+    if (!player) throw new ApiError(409, 'PLAYER_NOT_INITIALIZED', 'Initialize your save first');
+    if (await tx.trip.findFirst({ where: { playerId: player.id, claimedAt: null } })) throw new ApiError(409, 'ACTIVE_TRIP_EXISTS', 'Claim the existing trip before starting another');
+    if (input.expectedRevision !== player.revision) throw new ApiError(409, 'REVISION_CONFLICT', 'Refresh your save before preparing a trip');
+    for (const itemId of input.loadoutItemIds) {
+      const consumed = await tx.inventory.updateMany({ where: { playerId: player.id, itemId, quantity: { gte: 1 } }, data: { quantity: { decrement: 1 } } });
+      if (consumed.count !== 1) throw new ApiError(409, 'INSUFFICIENT_INVENTORY', 'A selected item is unavailable');
+    }
+    const now = await databaseNow(tx);
+    const petView = (await this.snapshotIn(tx, identity.accountId)).pet;
+    await interruptForTravel(tx, petView.id, now.getTime());
+    const trip = await tx.trip.create({ data: {
+      playerId: player.id, petId: petView.id, configVersion: TEST_TRIP.version, destinationId: TEST_TRIP.destinationId,
+      loadout: input.loadoutItemIds, rewards: rollTripRewards(), startedAt: now,
+      returnAt: new Date(now.getTime() + TEST_TRIP.durationSeconds * 1000),
+    } });
+    await tx.tripLedger.create({ data: { tripId: trip.id, kind: 'DEPARTURE', items: input.loadoutItemIds.map(itemId => ({ itemId, quantity: -1 })) } });
+    const pet = await tx.pet.findUniqueOrThrow({ where: { id: petView.id } });
+    await planPostcard(tx, { tripId: trip.id, accountId: identity.accountId, petId: pet.id, speciesId: pet.speciesId, destination: trip.destinationId, theme: storedRewards(trip.rewards).find(r => r.collectible)!.itemId }, undefined, !!this.config?.images);
+    await tx.player.update({ where: { id: player.id }, data: { revision: { increment: 1 } } });
+    return { status: 201, body: { trip: tripView(trip, now), snapshot: await this.snapshotIn(tx, identity.accountId) } };
   }
   async claimTrip(identity: Identity, key: string, id: string) {
     return this.mutate<ClaimTripResponse>(identity, key, 'trip.claim', { tripId: id }, async tx => {

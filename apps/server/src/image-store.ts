@@ -32,6 +32,17 @@ export class ImageStore {
       finally { await rm(temp, { force: true }); }
     }
   }
+  async savePng(id: string, bytes: Buffer) {
+    const meta = await sharp(bytes, { limitInputPixels: 4_194_304, animated: false }).metadata();
+    if (meta.format !== 'png' || !meta.hasAlpha || (meta.pages ?? 1) !== 1 || !meta.width || !meta.height || meta.width > 512 || meta.height > 512) throw new ApiError(400, 'INVALID_IMAGE', 'Invalid transparent expression frame');
+    const clean = await sharp(bytes).png().toBuffer();
+    await mkdir(this.root, { recursive: true, mode: 0o700 });
+    for (const small of [false, true]) {
+      const path = this.path(id, small), temp = path + '.' + randomUUID() + '.tmp';
+      try { await writeFile(temp, clean, { flag: 'wx', mode: 0o600 }); await rename(temp, path); }
+      finally { await rm(temp, { force: true }); }
+    }
+  }
   async read(id: string, preview = false) { return readFile(this.path(id, preview)); }
   async remove(id: string) { await Promise.all([false, true].map(preview => rm(this.path(id, preview), { force: true }))); }
   async cleanOrphans(kept: Set<string>, before: number) {

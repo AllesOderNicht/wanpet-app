@@ -42,7 +42,7 @@ test('zero countdown cannot unlock claiming before server readiness',async()=>{
 test('empty collection renders without fabricating rewards',async()=>{const tree=await render(<CollectionPage state={state}/>);expect(JSON.stringify(tree.toJSON())).toContain('第一张明信片');});
 test('settings persist through callback and clear passwords on change',async()=>{
  const p=setup();const onPreferences=jest.fn();const tree=await render(<SettingsPage {...p} preferences={{automatic:true,reduced:false}} onPreferences={onPreferences}/>);
- await act(async()=>tree.root.findAllByType(Switch)[1].props.onValueChange(true));expect(onPreferences).toHaveBeenCalledWith({automatic:true,reduced:true});
+ await act(async()=>tree.root.findAllByType(Switch)[0].props.onValueChange(true));expect(onPreferences).toHaveBeenCalledWith({automatic:true,reduced:true});
  await act(async()=>tree.update(<PasswordPage {...p}/>));
  await act(async()=>{tree.root.findAllByType(TextInput)[0].props.onChangeText('old-password');tree.root.findAllByType(TextInput)[1].props.onChangeText('123456789012345');});
  await act(async()=>button(tree,'确认修改').props.onPress());expect(p.session.changePassword).toHaveBeenCalledWith('old-password','123456789012345');expect(tree.root.findAllByType(TextInput).every(n=>n.props.value==='')).toBe(true);

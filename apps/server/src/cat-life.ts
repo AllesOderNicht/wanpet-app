@@ -82,7 +82,7 @@ export function activityUnavailable(state: CatState, activity: CatActivity): str
   if (activity === 'toilet' && state.facilities.toilet.cleanliness < 0.15) return '先清理一下猫砂盆';
   return null;
 }
-function satisfy(state: CatState, activity: CatActivity, spot: CatSpot, fraction = 1) {
+export function satisfy(state: CatState, activity: CatActivity, spot: CatSpot, fraction = 1) {
   const n = state.needs;
   if (activity === 'eat') { n.hunger = clamp(n.hunger - 0.55 * fraction); state.body.bowel = clamp(state.body.bowel + 0.32 * fraction); }
   if (activity === 'drink') state.body.thirst = clamp(state.body.thirst - 0.65 * fraction);
@@ -166,7 +166,7 @@ export function applyCare(previous: CatState, input: PetCareRequest): CatState {
     if (state.facilities.water.portions >= 3) throw new ApiError(409, 'BOWL_FULL', 'The water bowl is full');
     state.facilities.water.portions = 3;
   } else {
-    if (state.intent?.activity === 'toilet') throw new ApiError(409, 'FACILITY_BUSY', 'Wait until the pet leaves the toilet');
+    if (state.intent?.activity === 'toilet' && state.intent.stage !== 'completed') throw new ApiError(409, 'FACILITY_BUSY', 'Wait until the pet leaves the toilet');
     state.facilities.toilet = { cleanliness: 1, uses: 0 }; state.body.cleanliness = clamp(state.body.cleanliness + 0.2);
   }
   state.mood = petMood(state); return state;

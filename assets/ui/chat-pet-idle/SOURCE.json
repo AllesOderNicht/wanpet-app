@@ -1,0 +1,14 @@
+{
+  "author": "Wanpet, using OpenAI image generation",
+  "license": "Original project-generated artwork, using the existing Wanpet cat reference",
+  "purpose": "Looping calm blink on the chat input while preserving the Washi cat's silhouette and paws",
+  "reference": "assets/ui/washi-v2/chat-cat.png",
+  "referenceProvenance": "assets/ui/washi-v2/SOURCE.json",
+  "generatedEyeReferences": {
+    "half": "exec-06d45baa-b1af-4e4a-8020-563415564373.png",
+    "closed": "exec-c6442fa3-c235-41fb-9a8a-1038ad8eb3e7.png"
+  },
+  "assembly": "Open uses the original artwork. Half and closed blend only the two generated eye patches into the same original RGBA canvas before resizing to 288x220. All poses share original alpha and paw placement.",
+  "sequence": ["open.png", "half.png", "closed.png", "half.png"],
+  "durationsMs": [2200, 90, 120, 90]
+}

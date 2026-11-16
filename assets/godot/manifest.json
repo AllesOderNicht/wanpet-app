@@ -429,6 +429,18 @@
       "reference": "user supplied two-storey cottage composition; project calico identity",
       "review": "Local prototype; runtime visual acceptance pending",
       "transparentBackground": true
+    },
+    {
+      "id": "room-washi-v2",
+      "path": "loft/room-washi-v2.png",
+      "sha256": "627b84dfae1bd77639e9de4fa076b1e4a4b024a4858cf79e78ec16a41f7c3d27",
+      "author": "OpenAI image_gen for Wanpet",
+      "source": "Builtin image_gen, 2026-11-01; full prompt assets/godot/loft/room-washi-v2.source.json",
+      "license": "Original AI-generated project asset",
+      "reference": "Approved03-home and original room-v1 geometry",
+      "transparentBackground": false,
+      "review": "New UIv2 asset; pending native comparison",
+      "prompt": "Use case: style-transfer. Asset type: portrait full-bleed game room background, with NO user interface. Input image1 is the approved new UI mockup, use ONLY its delicate watercolor/paper rendering and brighter daylight color relationships. Input image2 is the actual current EMPTY game room background and is the geometry that MUST be preserved exactly. Repaint image2 faithfully in the warm cocoa fine ink and clean luminous watercolor style of image1: same loft, bed, circular windows, wooden stairs, green cabinet, stove, door, green oval rug, floor, pots, beams, plants; every architectural landmark at its same image2 normalized position so existing game navigation remains calibrated. DO NOT copy the cat, reading table, reading chair, pet bed, food/water bowls, pet toilet, UI or texts from image1. These are separate game objects. Keep the entire lower green rug and floor EMPTY just as in image2, no new furniture or animals. Preserve the portrait 853x1844 aspect ratio. Matte delicate washes, lighter blue bedding, soft sage grey walls, clear natural warm wood, gently luminous daylight, no global yellow/sepia filter, no vignettes. No text, no icons, no controls, no status bar, no dock, no phone frame, no watermark. This is a production game environment layer that must stay aligned to the existing room's physical geometry."
     }
   ]
 }

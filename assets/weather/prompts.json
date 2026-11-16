@@ -1,0 +1,48 @@
+{
+  "version": "1.0.0",
+  "tool": "built_in_imagegen",
+  "visible_model_id": null,
+  "created_local_date": "2026-10-30",
+  "prompts": [
+    {
+      "id": "clear-day",
+      "file": "weather/clear-day.png",
+      "prompt": "Use case: stylized-concept. Asset type: one standalone mobile UI weather illustration for 丸宠, a quiet AI pet companion with gentle hand-painted watercolor storybook artwork. Primary request: a small honey-apricot sun with soft short rays, a single tiny pale cloud overlapping its lower edge; warm clear daytime. Original watercolor gouache with translucent paper-grain pigment inside the object only, very soft edges, warm white, sage-grey, dusty sky blue and apricot palette. One compact coherent symbol, centered in a square canvas, occupies about 72 percent of the canvas; consistent natural scale and visual weight suitable for a 40px weather icon. Front-facing, no perspective scene. Genuine transparent background with clean alpha around the isolated artwork. No solid backdrop, no white square, no border, no thick outlines, no text, no label, no logos, no watermark, no face, no animals, no extra objects. Keep large simple recognizable shapes and calm cozy character. Output PNG."
+    },
+    {
+      "id": "clear-night",
+      "file": "weather/clear-night.png",
+      "prompt": "Use case: stylized-concept. Asset type: one standalone mobile UI weather illustration for 丸宠, a quiet AI pet companion with gentle hand-painted watercolor storybook artwork. Primary request: a pale warm ivory crescent moon with three tiny muted gold stars and a thin blue-grey cloud; calm clear night. Original watercolor gouache with translucent paper-grain pigment inside the object only, very soft edges, warm white, sage-grey, dusty sky blue and apricot palette. One compact coherent symbol, centered in a square canvas, occupies about 72 percent of the canvas; consistent natural scale and visual weight suitable for a 40px weather icon. Front-facing, no perspective scene. Genuine transparent background with clean alpha around the isolated artwork. No solid backdrop, no white square, no border, no thick outlines, no text, no label, no logos, no watermark, no face, no animals, no extra objects. Keep large simple recognizable shapes and calm cozy character. Output PNG."
+    },
+    {
+      "id": "cloudy-day",
+      "file": "weather/cloudy-day.png",
+      "prompt": "Use case: stylized-concept. Asset type: one standalone mobile UI weather illustration for 丸宠, a quiet AI pet companion with gentle hand-painted watercolor storybook artwork. Primary request: two rounded overlapping pearl-grey clouds with a softly obscured warm sun peeking above; cloudy daytime. Original watercolor gouache with translucent paper-grain pigment inside the object only, very soft edges, warm white, sage-grey, dusty sky blue and apricot palette. One compact coherent symbol, centered in a square canvas, occupies about 72 percent of the canvas; consistent natural scale and visual weight suitable for a 40px weather icon. Front-facing, no perspective scene. Genuine transparent background with clean alpha around the isolated artwork. No solid backdrop, no white square, no border, no thick outlines, no text, no label, no logos, no watermark, no face, no animals, no extra objects. Keep large simple recognizable shapes and calm cozy character. Output PNG."
+    },
+    {
+      "id": "cloudy-night",
+      "file": "weather/cloudy-night.png",
+      "prompt": "Use case: stylized-concept. Asset type: one standalone mobile UI weather illustration for 丸宠, a quiet AI pet companion with gentle hand-painted watercolor storybook artwork. Primary request: two rounded overlapping muted slate-blue clouds with a slim ivory crescent moon peeking above; cloudy night. Original watercolor gouache with translucent paper-grain pigment inside the object only, very soft edges, warm white, sage-grey, dusty sky blue and apricot palette. One compact coherent symbol, centered in a square canvas, occupies about 72 percent of the canvas; consistent natural scale and visual weight suitable for a 40px weather icon. Front-facing, no perspective scene. Genuine transparent background with clean alpha around the isolated artwork. No solid backdrop, no white square, no border, no thick outlines, no text, no label, no logos, no watermark, no face, no animals, no extra objects. Keep large simple recognizable shapes and calm cozy character. Output PNG."
+    },
+    {
+      "id": "rain-day",
+      "file": "weather/rain-day.png",
+      "prompt": "Use case: stylized-concept. Asset type: one standalone mobile UI weather illustration for 丸宠, a quiet AI pet companion with gentle hand-painted watercolor storybook artwork. Primary request: a soft pale blue-grey cloud with four large simple desaturated blue raindrops, and a small obscured apricot sun behind the cloud; rainy daytime. Original watercolor gouache with translucent paper-grain pigment inside the object only, very soft edges, warm white, sage-grey, dusty sky blue and apricot palette. One compact coherent symbol, centered in a square canvas, occupies about 72 percent of the canvas; consistent natural scale and visual weight suitable for a 40px weather icon. Front-facing, no perspective scene. Genuine transparent background with clean alpha around the isolated artwork. No solid backdrop, no white square, no border, no thick outlines, no text, no label, no logos, no watermark, no face, no animals, no extra objects. Keep large simple recognizable shapes and calm cozy character. Output PNG."
+    },
+    {
+      "id": "rain-night",
+      "file": "weather/rain-night.png",
+      "prompt": "Use case: stylized-concept. Asset type: one standalone mobile UI weather illustration for 丸宠, a quiet AI pet companion with gentle hand-painted watercolor storybook artwork. Primary request: a soft muted slate-blue cloud with four large simple desaturated blue raindrops, and a small ivory crescent moon behind it; rainy night. Original watercolor gouache with translucent paper-grain pigment inside the object only, very soft edges, warm white, sage-grey, dusty sky blue and apricot palette. One compact coherent symbol, centered in a square canvas, occupies about 72 percent of the canvas; consistent natural scale and visual weight suitable for a 40px weather icon. Front-facing, no perspective scene. Genuine transparent background with clean alpha around the isolated artwork. No solid backdrop, no white square, no border, no thick outlines, no text, no label, no logos, no watermark, no face, no animals, no extra objects. Keep large simple recognizable shapes and calm cozy character. Output PNG."
+    },
+    {
+      "id": "snow-day",
+      "file": "weather/snow-day.png",
+      "prompt": "Use case: stylized-concept. Asset type: one standalone mobile UI weather illustration for 丸宠, a quiet AI pet companion with gentle hand-painted watercolor storybook artwork. Primary request: a pale pearl-blue cloud with three simple airy six-point snowflakes, and a small muted apricot sun behind the cloud; snowy daytime. Original watercolor gouache with translucent paper-grain pigment inside the object only, very soft edges, warm white, sage-grey, dusty sky blue and apricot palette. One compact coherent symbol, centered in a square canvas, occupies about 72 percent of the canvas; consistent natural scale and visual weight suitable for a 40px weather icon. Front-facing, no perspective scene. Genuine transparent background with clean alpha around the isolated artwork. No solid backdrop, no white square, no border, no thick outlines, no text, no label, no logos, no watermark, no face, no animals, no extra objects. Keep large simple recognizable shapes and calm cozy character. Output PNG."
+    },
+    {
+      "id": "snow-night",
+      "file": "weather/snow-night.png",
+      "prompt": "Use case: stylized-concept. Asset type: one standalone mobile UI weather illustration for 丸宠, a quiet AI pet companion with gentle hand-painted watercolor storybook artwork. Primary request: a muted slate-blue cloud with three simple airy ivory six-point snowflakes, and a small ivory crescent moon behind the cloud; snowy night. Original watercolor gouache with translucent paper-grain pigment inside the object only, very soft edges, warm white, sage-grey, dusty sky blue and apricot palette. One compact coherent symbol, centered in a square canvas, occupies about 72 percent of the canvas; consistent natural scale and visual weight suitable for a 40px weather icon. Front-facing, no perspective scene. Genuine transparent background with clean alpha around the isolated artwork. No solid backdrop, no white square, no border, no thick outlines, no text, no label, no logos, no watermark, no face, no animals, no extra objects. Keep large simple recognizable shapes and calm cozy character. Output PNG."
+    }
+  ]
+}

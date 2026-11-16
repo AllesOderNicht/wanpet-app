@@ -4,6 +4,12 @@ React Native 管理账号、导航、行囊、旅行、归来奖励、收藏与�
 
 现有页面迁移及两端模拟器主要流程已验收，证据和未覆盖范围见 ../../docs/rn-migration.md。根目录默认客户端入口为 RN；独立 Godot 使用 `npm run dev:godot`。
 
+## 加载画面
+
+系统启动画面使用宠物队伍的静态首帧。进入 React Native 后，`PetLoading` 在同一位置播放 2.88 秒循环的 GIF。已有存档的账号会一直显示这支队伍，直到小屋按屏幕实际尺寸绘制出第一帧。需要登录、重试或处理错误时直接显示对应页面。聊天、相册、记录及按钮的局部等待复用同一个组件，减少动态效果时使用首帧。
+
+运行素材和制作说明在 `assets/ui/loading/`。替换 GIF 后，从仓库根目录运行 `node apps/mobile/scripts/sync-launch-poster.mjs`，脚本会从 GIF 提取首帧并生成 RN、iOS 和 Android 启动资源。`--check` 可验证这些副本与 GIF 相符。
+
 ## 安装与游戏资源
 
 以下命令在仓库根目录运行，使用 `.nvmrc` 指定的 Node 24：

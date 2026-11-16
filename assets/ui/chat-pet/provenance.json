@@ -1,0 +1,19 @@
+{
+  "source": "OpenAI built-in image_gen",
+  "author": "OpenAI image generation, assembled for Wanpet",
+  "purpose": "Fixed original calico head and paws with facial animation frames for native chat composer",
+  "license": "Project-generated original artwork; identity reference retains its existing project provenance.",
+  "reference": "assets/characters/calico/calico-character-reference-v1.png",
+  "sourceImage": "exec-706bd79b-53a5-4fc0-9dcb-86046b477c2e.png",
+  "prompt": "Create a game-ready TRANSPARENT RGBA PNG SPRITE SHEET, portrait 1024x1536 pixels. EXACTLY4 columns and6 rows, each cell256x256. No labels, no text, no borders, no background color, no shadows cast outside character.24 sprites total.\nPurpose: tiny animated chat mascot for the existing original watercolor calico cat. Reference1 supplies exact character identity: orange patch on viewer-left, gray on viewer-right, cream face, pink nose and inner ears. Reference2 supplies only the desired head+two-paw composition over an input edge. Do NOT copy ANY interface or typography from reference2.\nEvery sprite is ONLY ONE UPRIGHT HEAD and TWO FRONT PAWS, facing viewer, as if peeking over a horizontal rim. NO body, NO torso, NO tail, NO hind legs, NO accessories, NO rim or input box drawn. Cut off all torso naturally behind chin/paws. Both front paws separated, held at exactly identical positions near lower-left and lower-right of head.\nGeometric invariants in EVERY256x256 cell: character center x128; ears top y30; left/right silhouette bounds x22..234; eyes at approximately (91,120),(164,120); pink nose at(128,147); paws resting at y204 with bottom y225. Every head silhouette, fur marking, ear, paw and anchor must be IDENTICAL across ALL24 cells. NO head tilt, no head bob, no scale changes, no action changes. Only eyes/brows/mouth/inner facial expression change. Same fine watercolor rendering, subtly fluffy cream fur, round brown eyes, delicate mouth; adorable refined illustrative character, no 3D look, no flat emoji.\nEach ROW is one emotion; each COLUMN is consecutive animation keyframe: 1 eyes open in that emotion;2 eyelids halfway down;3 fully blinked eyelids with same emotional mouth;4 eyelids halfway reopening. Keep eyes positions fixed, animate eyelids only.\nRow1 CALM: neutral kind gaze, tiny relaxed smile.\nRow2 HAPPY: delighted softened eyes, joyful small smile, no teeth.\nRow3 CURIOUS: attentive eyes gently looking toward viewer-left, eyebrows raised, small neutral mouth.\nRow4 THINKING: pupils looking slightly upward, concentrated eyebrows, tiny pursed mouth. No scratch motion or arm gestures.\nRow5 SAD: sympathetic gently lowered eyebrows, small downturned mouth, NO tears or tear animation.\nRow6 SLEEPY: relaxed droopy eyelids, soft mouth. Open frame means half-open sleepy eyes; blink closes softly. NO yawning body/head motion.\nThe output is a precision sprite asset, not an expression poster. Respect the evenly spaced 4x6 grid, one head+paws per cell, true alpha transparency. Perfectly registered outside-face pixels are critical, paws especially remain in identical locations.",
+  "assembly": "scripts/prepare-chat-pet.mjs; source alpha aligned; source-alpha-weighted RGB patches inside feathered facial region; template alpha and outside-face RGBA immutable; exact provenance prompt embedded in every output PNG",
+  "states": [
+    "calm",
+    "happy",
+    "curious",
+    "thinking",
+    "sad",
+    "sleepy"
+  ],
+  "framesPerState": 4
+}

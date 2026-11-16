@@ -1,0 +1,41 @@
+{
+  "tool": "OpenAI built-in imagegen",
+  "author": "Wanpet, using OpenAI image generation",
+  "license": "Original artwork generated for the Wanpet project",
+  "purpose": "Shared loading indicator for native launch, room readiness and in-page waits",
+  "prompt": "Production 2D game sprite sheet of six poses of ONE ORIGINAL character in a walk/run cycle. Exactly SIX separate sprites in a clean regular 3 COLUMN x 2 ROW contact sheet. Canvas landscape aspect ratio 3:2; cells equal square. Row-major order: top left contact A, top middle down, top right pass, bottom left contact B, bottom middle down B, bottom right pass B. Keep one identical animal design, palette, size, proportional height and side profile across all six frames. ALL sprites travel facing the LEFT side of the page (nose on left, hindquarters on right). Each full character centered on its own cell with ample transparent margin, approximately 70% of cell height, completely contained, no overlapping cells. Transparent background for entire sheet, including gaps. NO panel borders, no checkerboard, no ground, shadows, separate dust, captions, letters, numbers, labels or text. Charming tiny Japanese picture-book-style game illustration: round simple silhouettes, warm dark cocoa-pencil outlines of uniform visible weight, matte flat apricot/sage/cream watercolor washes. Little dot facial features. Minimal fur texture so tiny sprites read confidently at 28 pixels tall. Gently playful companionship vibe. Feet are carefully articulated in differing step poses; same pose direction, do not mirror whole character.",
+  "characterPrompts": {
+    "rabbit": "An off-white dwarf rabbit with two long soft ears swept back and a little terracotta neckerchief. It is a LIGHTNING-FAST energetic runner bounding LEFT on two hind feet, little paws tucked. Long ears and scarf trail to the viewer's RIGHT. Show genuinely different stretch and tucked airborne landings in the six phases; side profile, tiny brown dot eye. No extra objects.",
+    "duck": "A plump little butter-yellow duckling with a tangerine bill and two orange webbed feet, wearing a tiny sage green neckerchief. It WADDLES LEFT contentedly. Its bill always sticks out on the LEFT. Clearly alternate forward/back feet and occasionally lift a foot high, head held proud. No accessories in its wings.",
+    "otter": "A small cocoa brown river otter with cream muzzle, round tiny ears, long tail behind to the RIGHT, wearing a teal cross-body satchel. It WALKS LEFT on two feet holding a long bamboo fishing net in both paws. The pole crosses over its shoulder, the one ROUND, clearly visible pale sage mesh hoop rises behind it (upper right of each cell). The net is a critical recognizable accessory, chunky and simple, readable at a small size. Draw six genuinely different walking phases, feet alternating, net gently tipping.",
+    "hamster": "A tired little tan-and-cream round hamster office worker. Left-facing profile with tiny salmon nose on the left, small round ears, droopy dark eyes, hunched shoulders and a loose small indigo neck tie, carrying by one paw a dark brown rectangular OFFICE BRIEFCASE with a top handle clasp in full view. It wearily trudges LEFT; the low, heavy briefcase hangs behind it on the viewer's RIGHT, nearly dragging. Vary the step phase, droop and slight recovery through six poses. Cute and sympathetic. No symbols or sweat drops outside the body."
+  },
+  "generatedSheets": {
+    "rabbit": {
+      "file": "exec-4f74c7bd-11cf-4e10-87a6-ba8a84637df0.png",
+      "sha256": "606fd0e0a8b9aa768100e54b36c6799ca401e0956e14a000f518242b220ca672"
+    },
+    "duck": {
+      "file": "exec-b170b718-2580-49d8-9135-0ec2c943c19e.png",
+      "sha256": "8166344d53eb7147ea5dcce89ea8823c6f6f9fe6df73a6e8330cbde55e0544d8"
+    },
+    "otter": {
+      "file": "exec-5c0d0b74-a818-4ae1-bfdd-60eb8b0b9799.png",
+      "sha256": "ac69930ccd6e26c2444bfd33812d90fd09d952123e2780b22c6521c6125b8ebb"
+    },
+    "hamster": {
+      "file": "exec-25036962-cd93-43ec-b744-b163e447aa5a.png",
+      "sha256": "18c21ad62c6f21f159311511603a59fcd04aa472560a951a2f05c23486a2e3d8"
+    }
+  },
+  "assembly": "Each original sheet has six hand-painted walking poses. Each character keeps a common scale across its six poses, aligned on the same baseline. The rabbit bounds four times, duck and otter walk twice and the hamster trudges once per loop. The poster is decoded from frame one of the final GIF.",
+  "canvas": [
+    384,
+    112
+  ],
+  "frameCount": 24,
+  "frameDurationMs": 120,
+  "loopDurationMs": 2880,
+  "art": "pet-parade.gif",
+  "poster": "pet-parade-poster.png"
+}

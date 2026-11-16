@@ -74,7 +74,7 @@ test('speech validates real WAV duration, sample format and truncation', () => {
   const stereo = wav(); stereo.writeUInt16LE(2, 22); assert.throws(() => speechAudio({ audio: stereo.toString('base64') }));
   assert.throws(() => speechAudio({ audio: wav().toString('base64'), userId: 'someone' }));
 });
-test('ordinary memories are automatic; sensitive facts require explicit remembering; secrets are excluded', () => {
+test('memory eligibility excludes secrets and requires explicit consent for sensitive facts', () => {
   assert.equal(mayRemember('我喜欢蓝莓'), true);
   assert.equal(mayRemember('我对花生过敏'), false);
   assert.equal(mayRemember('请记住我对花生过敏', explicitlyRemember('请记住我对花生过敏')), true);

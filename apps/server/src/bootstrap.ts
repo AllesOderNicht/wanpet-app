@@ -6,6 +6,7 @@ import { AppModule } from './app.module';
 import { Config } from './config';
 import { ApiError, ErrorFilter } from './errors';
 import { GameService } from './service';
+import { CHAT_FACE_HEADER } from './chat-face-contract';
 
 export async function createApp(config: Config) {
   const app = await NestFactory.create<NestExpressApplication>(AppModule.configure(config), { bodyParser: false, logger: ['error', 'warn'] });
@@ -22,7 +23,7 @@ export async function createApp(config: Config) {
     if (['POST', 'PUT', 'PATCH'].includes(request.method) && request.headers['content-type']?.split(';')[0]?.trim().toLowerCase() !== 'application/json') return next(new ApiError(415, 'UNSUPPORTED_MEDIA_TYPE', 'Use application/json'));
     next();
   });
-  app.enableCors({ origin: config.origins, methods: ['GET', 'POST', 'PUT', 'OPTIONS'], allowedHeaders: ['Content-Type', 'Authorization', 'Idempotency-Key'], exposedHeaders: ['X-Request-Id', 'Retry-After'] });
+  app.enableCors({ origin: config.origins, methods: ['GET', 'POST', 'PUT', 'OPTIONS'], allowedHeaders: ['Content-Type', 'Authorization', 'Idempotency-Key', 'Last-Event-ID', CHAT_FACE_HEADER], exposedHeaders: ['X-Request-Id', 'Retry-After'] });
   // Authenticate large uploads before allocating their JSON body.
   app.use('/v1/me/media', (req: { method: string; headers: Record<string, string | undefined> }, _res: unknown, next: (error?: unknown) => void) => {
     if (req.method !== 'POST') return next();

@@ -41,3 +41,10 @@ test('table invitations preserve read and reject unsupported invited activities'
  native.API.mockImplementation(()=>({Engine:{get_main_loop:()=>({get_root:()=>({find_child:()=>({take_events:()=>JSON.stringify([invite,{...invite,invitedActivity:'fly'},{...invite,event:'complete'}])})})})}}));
  expect(await sceneEvents()).toEqual([invite]);
 });
+
+test('only finite physical room frame sizes from known surfaces cross the engine bridge',async()=>{
+ const frame={type:'room_frame',surface:'interior',width:1170,height:2532};
+ const input=[frame,{...frame,width:0},{...frame,width:3.1},{...frame,height:40000},{...frame,surface:'other'}];
+ native.API.mockImplementation(()=>({Engine:{get_main_loop:()=>({get_root:()=>({find_child:()=>({take_events:()=>JSON.stringify(input)})})})}}));
+ expect(await sceneEvents()).toEqual([frame]);
+});

@@ -1,13 +1,11 @@
 import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { PROJECT_ROOT } from './paths';
+import { CHARACTER_REFERENCE } from './paths';
 import { createHash } from 'node:crypto';
 import sharp from 'sharp';
 import type { ContentManifest } from '@wanpet/contracts' with { 'resolution-mode': 'import' };
 import { ACTIVITIES } from './pet-activities';
 
-export { PROJECT_ROOT } from './paths';
-export const CHARACTER_REFERENCE = join(PROJECT_ROOT, 'assets/characters/calico/calico-character-reference-v1.png');
+export { CHARACTER_REFERENCE, PROJECT_ROOT } from './paths';
 export function referenceHash() { return createHash('sha256').update(readFileSync(CHARACTER_REFERENCE)).digest('hex'); }
 export function builtinManifest(id: string, appearance: string, key: string): ContentManifest {
   const activity = ACTIVITIES[key as keyof typeof ACTIVITIES];

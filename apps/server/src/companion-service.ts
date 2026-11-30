@@ -1,4 +1,8 @@
 import { randomUUID } from 'node:crypto';
+import { petWorldContext } from './pet-world';
+import { assertPetAlive, petCanAct, petIsActive, petIsAlive, projectLifetime, consumeLifetimeMeal } from './pet-lifetime';
+import { invalidEventEvidence } from './event-evidence';
+import { eventCard, eventMemoryTerms } from './life-event-rules';
 import { Prisma, type PetState } from '@prisma/client';
 import type { CatLifeView, CompanionSnapshot, ContentManifest, DecisionCandidate, DecisionResult, EnvironmentView, PetCareRequest, RenderReceiptRequest } from '@wanpet/contracts' with { 'resolution-mode': 'import' };
 import { GameService, type Identity } from './service';
@@ -18,20 +22,21 @@ import { conversationContext, proactiveAllowed } from './chat-context';
 const json = (value: unknown) => value as Prisma.InputJsonValue;
 const traceWindow = 48 * 3600000;
 export class CompanionService {
-  constructor(readonly game: GameService, readonly environment: EnvironmentService, readonly jev: JevDecisions, private utterancesEnabled = false) {}
+  constructor(readonly game: GameService, readonly environment: EnvironmentService, readonly jev: JevDecisions, private utterancesEnabled = false, private eventsEnabled = true) {}
   async lock(tx: Transaction, accountId: string) { await tx.$queryRaw`SELECT id FROM "Account" WHERE id=${accountId}::uuid FOR UPDATE`; }
   async owned(tx: Transaction, accountId: string, petId: string) {
     const pet = await tx.pet.findFirst({ where: { id: petId, player: { accountId } }, include: { profile: true, life: true, player: true } });
     if (!pet) throw new ApiError(404, 'PET_NOT_FOUND', 'Pet was not found');
     return pet;
   }
-  async ensure(tx: Transaction, accountId: string, petId: string) {
+  async ensure(tx: Transaction, accountId: string, petId: string, initialReferenceHash?: string) {
     const pet = await this.owned(tx, accountId, petId);
+    if (!await petIsActive(tx, petId)) throw new ApiError(409, 'PET_NOT_ACTIVE', 'Pet is not the active companion');
     let row = await tx.petState.findUnique({ where: { petId } });
     if (!row) {
       const now = (await databaseNow(tx)).getTime();
       const state = legacyLife(pet.life ? migrateCat(pet.life.state, petId, now) : initialCat(petId, now), now);
-      const appearance = await tx.appearanceVersion.create({ data: { petId, referenceHash: referenceHash() } });
+      const appearance = await tx.appearanceVersion.create({ data: { petId, referenceHash: initialReferenceHash ?? referenceHash() } });
       row = await tx.petState.create({ data: { petId, accountId, state: json(state), revision: (pet.life?.revision ?? 0) + 1, appearanceVersionId: appearance.id } });
       for (const semanticKey of Object.keys(ACTIVITIES)) {
         const id = randomUUID(), manifest = builtinManifest(id, appearance.id, semanticKey);
@@ -54,12 +59,12 @@ export class CompanionService {
     const now = (await databaseNow(tx)).getTime();
     let state = row.state as unknown as CatState;
     const execution = row.executionId ? await tx.actionExecution.findUnique({ where: { id: row.executionId } }) : null;
-    if (execution?.status === 'active' && execution.endsAt.getTime() <= now) {
-      state = finishAction(state, now);
+    if (execution?.status === 'active' && execution.endsAt.getTime() <= now && await petIsAlive(tx, row.petId, execution.endsAt)) {
+      state = finishAction(state, execution.endsAt.getTime());
       await tx.actionEffectLedger.create({ data: { executionId: execution.id, phase: 'completed', effect: { settledAt: new Date(now).toISOString() } } });
-      await tx.actionExecution.update({ where: { id: execution.id }, data: { status: 'completed', completedAt: new Date(now) } });
+      await tx.actionExecution.update({ where: { id: execution.id }, data: { status: 'completed', completedAt: execution.endsAt } });
       const content = await tx.contentVersion.findUniqueOrThrow({ where: { id: execution.contentVersionId } });
-      await this.event(tx, row.accountId, row.petId, `execution:${execution.id}:completed`, 'completed', `它${content.label}了一会儿。`, now);
+      await this.event(tx, row.accountId, row.petId, `execution:${execution.id}:completed`, 'completed', `它${content.label}了一会儿。`, execution.endsAt.getTime());
       row = await tx.petState.update({ where: { petId: row.petId }, data: { revision: { increment: 1 }, state: json(state), updatedAt: new Date(now) } });
       await this.mirror(tx, row, state, now);
     }
@@ -73,9 +78,11 @@ export class CompanionService {
       const pet = await this.owned(tx, identity.accountId, petId), now = (await databaseNow(tx)).getTime();
       const profile = pet.profile ? { petId, nickname: pet.nickname, speciesId: pet.speciesId, revision: pet.profile.revision, description: pet.profile.description, voice: pet.profile.voice as 'gentle', temperament: pet.profile.temperament as any, updatedAt: pet.profile.updatedAt.toISOString() } : defaultPetProfile(pet, (row.state as unknown as CatState).temperament, now);
       const state = driftLife(row.state as unknown as CatState, now);
+      const lifetime = await projectLifetime(tx, petId, state, new Date(now));
+      if (lifetime?.diedAt) state.intent = null;
       state.temperament = { ...profile.temperament };
       const life: CatLifeView = { ...catView(petId, row.revision, state, now), version: 3, mood: state.mood, profile };
-      const execution = row.executionId ? await tx.actionExecution.findUnique({ where: { id: row.executionId } }) : null;
+      const execution = !lifetime?.diedAt && row.executionId ? await tx.actionExecution.findUnique({ where: { id: row.executionId } }) : null;
       const content = execution ? await tx.contentVersion.findUnique({ where: { id: execution.contentVersionId } }) : null;
       const pref = await tx.environmentPreference.findUnique({ where: { accountId: identity.accountId } });
       const cache = pref?.consent === 'granted' && pref.cityId ? await tx.cityWeather.findUnique({ where: { cityId: pref.cityId } }) : null;
@@ -90,7 +97,14 @@ export class CompanionService {
       let row = await this.settle(tx, await this.ensure(tx, identity.accountId, petId));
       if (row.revision !== input.expectedRevision) throw new ApiError(409, 'REVISION_CONFLICT', 'Refresh pet state');
       const now = (await databaseNow(tx)).getTime();
-      const state = applyCare(driftLife(row.state as unknown as CatState, now), input);
+      await assertPetAlive(tx, petId, new Date(now));
+      const before = driftLife(row.state as unknown as CatState, now);
+      const body = await projectLifetime(tx, petId, before, new Date(now));
+      const state = applyCare(before, input);
+      if (body && input.operation === 'feed') {
+        await tx.petLifetime.update({ where: { petId }, data: { portions: { increment: 1 } } });
+        await tx.petCareLedger.create({ data: { petId, at: new Date(now), source: 'stock_' + input.source, quantity: 1 } });
+      }
       state.mood.label = (row.state as unknown as CatState).mood.label;
       const pet = await this.owned(tx, identity.accountId, petId);
       if (input.operation === 'feed' && input.source === 'inventory') {
@@ -114,6 +128,7 @@ export class CompanionService {
     }
     let row = await this.settle(tx, await this.ensure(tx, accountId, petId));
     const now = (await databaseNow(tx)).getTime();
+    await assertPetAlive(tx, petId, new Date(now));
     if (source.scheduleToken !== undefined && (!row.enabled || row.scheduleToken !== source.scheduleToken || !row.scheduleLeaseUntil || row.scheduleLeaseUntil.getTime() <= now)) throw new ApiError(409, 'RUN_EXPIRED', 'Schedule lease changed');
     if (row.decisionUntil && row.decisionUntil.getTime() > now) return { replay: { runId: '', status: 'deferred' as const, kind: null, reason: 'PET_DECISION_BUSY', revision: row.revision } };
     if (source.turnId) {
@@ -128,9 +143,18 @@ export class CompanionService {
     const pref = await tx.environmentPreference.findUnique({ where: { accountId } });
     if ((pref?.revision ?? 0) !== environment.revision) throw new ApiError(409, 'CONTEXT_STALE', 'Environment changed');
     const pet = await this.owned(tx, accountId, petId), state = driftLife(row.state as unknown as CatState, now);
+    const living = await projectLifetime(tx, petId, state, new Date(now));
     if (pet.profile) state.temperament = pet.profile.temperament as unknown as CatState['temperament'];
     const travel = await tx.trip.findFirst({ where: { petId, returnAt: { gt: new Date(now) } } });
     const candidates: Record<string, DecisionCandidate> = { c_hold: { kind: 'hold', description: 'Keep the current main activity and mood.' } };
+    const eventCandidateRoll = this.jev.eventCandidateRoll();
+    if (this.eventsEnabled && eventCandidateRoll < 20) candidates.c_event = { kind: 'event', description: 'Start a new original pet-life situation, or report real progress on an open story. Choose only if something worth asking the owner about arises.' };
+    const storyRows = await tx.petStoryEvent.findMany({ where: { petId, memoryEpoch: memory.memoryEpoch, consentRevision: environment.consentRevision, status: 'open', expiresAt: { gt: new Date(now) } }, orderBy: { createdAt: 'desc' }, take: 100 });
+    const invalidStories = await invalidEventEvidence(tx, storyRows.map(r => r.id));
+    const ongoingEvents = storyRows.filter(row => !invalidStories.has(row.id)).map(row => {
+      const card = eventCard(row);
+      return { id: card.id, revision: card.revision, subject: card.subject, currentState: card.currentState, content: card.content };
+    });
     const conversation = await conversationContext(tx, petId, memory.memoryEpoch);
     const pendingUtterance = await tx.petUtteranceJob.count({ where: { run: { petId }, status: { in: ['queued', 'generating'] } } });
     if ((source.scheduleToken !== undefined) && this.utterancesEnabled && !conversation.busy && proactiveAllowed(conversation.latestUserInputAt, now) && !pendingUtterance) {
@@ -141,18 +165,24 @@ export class CompanionService {
     for (const mood of ['relaxed', 'curious', 'happy', 'sleepy', 'uneasy'] as const) if (mood !== state.mood.label) candidates[`c_mood_${mood}`] = { kind: 'mood', mood, description: `Only change mood to ${mood}; preserve the current activity and compatible pose.` };
     const capabilities = await tx.petCapability.findMany({ where: { petId, appearanceVersionId: row.appearanceVersionId, enabled: true, content: { status: 'ready' } }, include: { content: true }, orderBy: { content: { createdAt: 'desc' } }, take: 100 });
     if (!travel) for (const { content } of capabilities) {
-      if (Object.keys(candidates).length >= (candidates.c_utterance_question ? 23 : 20)) break;
+      if (Object.keys(candidates).length >= (candidates.c_utterance_question ? 23 : 20) + (candidates.c_event ? 1 : 0)) break;
       if (Object.hasOwn(ACTIVITIES, content.semanticKey) && activityUnavailable(state, content.semanticKey as keyof typeof ACTIVITIES)) continue;
+      if (content.semanticKey === 'eat' && living && living.fullnessUnits > 7500) continue;
       if (state.intent?.stage === 'active' && state.intent.contentVersionId === content.id) continue;
       candidates[`c_action_${Object.keys(candidates).length}`] = { kind: 'action', semanticKey: content.semanticKey, contentVersionId: content.id, description: `${content.label}. Only change main action; preserve mood.` };
     }
-    const entries = await tx.memoryEntry.findMany({ where: { accountId, status: 'active', OR: [{ scope: 'user' }, { petId }] }, orderBy: { updatedAt: 'desc' }, take: 8 });
+    const topics = eventMemoryTerms(environment.weatherCode, [...ongoingEvents.map(e => e.subject), ...conversation.turns.slice(-2).map(t => t.userText), source.intent]);
+    const [recentEntries, relevantEvents] = await Promise.all([
+      tx.memoryEntry.findMany({ where: { accountId, status: 'active', OR: [{ scope: 'user' }, { petId }] }, orderBy: { updatedAt: 'desc' }, take: 8 }),
+      topics.length ? tx.memoryEntry.findMany({ where: { accountId, petId, status: 'active', sourceEventId: { not: null }, OR: topics.map(term => ({ text: { contains: term } })) }, orderBy: { updatedAt: 'desc' }, take: 4 }) : [],
+    ]);
+    const entries = [...new Map([...relevantEvents, ...recentEntries].map(entry => [entry.id, entry])).values()];
     const relations = await readRelations(tx, accountId, petId);
     const profile = pet.profile ? { ...pet.profile, temperament: pet.profile.temperament } : null;
     const recentLife = await tx.lifeEvent.findMany({ where: { accountId, petId }, orderBy: { createdAt: 'desc' }, take: 8, select: { kind: true, text: true, createdAt: true } });
-    const context = { stateVersion: row.revision, profileRevision: pet.profile?.revision ?? 0, playerRevision: pet.player.revision, memoryRevision: memory.memoryRevision, memoryEpoch: memory.memoryEpoch, capabilityVersion: row.capabilityVersion, appearanceVersionId: row.appearanceVersionId, environment, current: state, profile: profile ? { nickname: pet.nickname, ...profileContext({ ...profile, petId, nickname: pet.nickname, speciesId: pet.speciesId, voice: profile.voice as 'gentle', temperament: profile.temperament as any, updatedAt: profile.updatedAt.toISOString() }) } : { nickname: pet.nickname }, preferredAddress: memory.preferredAddress,
+    const context = { world: await petWorldContext(tx, petId, environment, now), eventCandidateRoll, ongoingEvents, stateVersion: row.revision, profileRevision: pet.profile?.revision ?? 0, playerRevision: pet.player.revision, memoryRevision: memory.memoryRevision, memoryEpoch: memory.memoryEpoch, capabilityVersion: row.capabilityVersion, appearanceVersionId: row.appearanceVersionId, environment, current: state, profile: profile ? { nickname: pet.nickname, ...profileContext({ ...profile, petId, nickname: pet.nickname, speciesId: pet.speciesId, voice: profile.voice as 'gentle', temperament: profile.temperament as any, updatedAt: profile.updatedAt.toISOString() }) } : { nickname: pet.nickname }, preferredAddress: memory.preferredAddress,
       memories: entries.map(e => ({ id: e.id, revision: e.revision, text: e.text })), relations, history: conversation.history, chatEpoch: conversation.epoch, latestUserTurnId: conversation.latestUserTurnId, latestUserChangedAt: conversation.latestUserChangedAt,
-      recentLife: recentLife.map(e => ({ ...e, createdAt: e.createdAt.toISOString() })), candidates, intent: source.intent, policy: { id: 'wanpet-time-weather', version: '1.1.0', sha256: LIFE_POLICY_HASH } };
+      recentLife: recentLife.map(e => ({ ...e, createdAt: e.createdAt.toISOString() })), candidates, intent: source.intent, policy: { id: 'wanpet-time-weather', version: '1.2.0', sha256: LIFE_POLICY_HASH } };
     const run = await tx.behaviorRun.create({ data: { accountId, petId, source: source.scheduleToken !== undefined ? 'scheduled' : 'chat', sourceKey: source.key, turnId: source.turnId, requestHash, context: json(context), timezone: environment.timezone, localDate: environment.localDate, startedAt: new Date(now) } });
     row = await tx.petState.update({ where: { petId }, data: { decisionOwner: run.id, decisionUntil: new Date(now + 45000), fencingToken: { increment: 1 } } });
     return { row, run, context, candidates };
@@ -173,14 +203,16 @@ export class CompanionService {
       let sessionValid = true;
       if (identity) { try { await this.game.validateSession(tx, identity); } catch { sessionValid = false; } }
       const leaseValid = current.decisionOwner === run.id && current.fencingToken === row.fencingToken && !!current.decisionUntil && current.decisionUntil.getTime() > now;
-      const versionsValid = sessionValid && (source.scheduleToken === undefined || current.enabled && current.scheduleToken === source.scheduleToken) && current.revision === row.revision && current.appearanceVersionId === row.appearanceVersionId && current.capabilityVersion === row.capabilityVersion && (pet.profile?.revision ?? 0) === context.profileRevision && pet.player.revision === context.playerRevision && memory.memoryRevision === context.memoryRevision && memory.memoryEpoch === context.memoryEpoch && (pref?.revision ?? 0) === environment.revision && (!source.turnId || turn?.status === 'running' && !turn.hidden && turn.epoch === turn.room.epoch);
+      const versionsValid = sessionValid && await petCanAct(tx, petId, new Date(now)) && (source.scheduleToken === undefined || current.enabled && current.scheduleToken === source.scheduleToken) && current.revision === row.revision && current.appearanceVersionId === row.appearanceVersionId && current.capabilityVersion === row.capabilityVersion && (pet.profile?.revision ?? 0) === context.profileRevision && pet.player.revision === context.playerRevision && memory.memoryRevision === context.memoryRevision && memory.memoryEpoch === context.memoryEpoch && (pref?.revision ?? 0) === environment.revision && (!source.turnId || turn?.status === 'running' && !turn.hidden && turn.epoch === turn.room.epoch);
       const candidate = answer.choice ? candidates[answer.choice] : undefined;
       let status: DecisionResult['status'] = !leaseValid || !versionsValid ? 'stale_rejected' : !candidate ? answer.error === 'UPSTREAM_UNKNOWN' ? 'unknown' : 'failed' : candidate.kind === 'hold' ? 'held' : 'applied';
-      if (status === 'applied' && candidate?.kind === 'utterance') {
+      if (status === 'applied' && candidate?.kind === 'event') {
+        await tx.petStoryDraftJob.create({ data: { runId: run.id, petId } });
+      } else if (status === 'applied' && candidate?.kind === 'utterance') {
         const chat = await conversationContext(tx, petId, memory.memoryEpoch);
         const pending = await tx.petUtteranceJob.count({ where: { run: { petId }, status: { in: ['queued', 'generating'] } } });
         if (chat.busy || !proactiveAllowed(chat.latestUserInputAt, now) || pending || chat.epoch !== context.chatEpoch || chat.latestUserTurnId !== context.latestUserTurnId || chat.latestUserChangedAt !== context.latestUserChangedAt) status = 'stale_rejected';
-        else await tx.petUtteranceJob.create({ data: { runId: run.id, mode: candidate.mode, context: json(context) } });
+        else await tx.petUtteranceJob.create({ data: { runId: run.id, mode: candidate.mode, context: json(context), createdAt: new Date(now) } });
       } else if (status === 'applied' && candidate?.kind === 'action') {
         const content = await tx.contentVersion.findFirst({ where: { id: candidate.contentVersionId, status: 'ready', appearanceVersionId: current.appearanceVersionId, capabilities: { some: { petId, enabled: true } } } });
         if (!content || await tx.trip.findFirst({ where: { petId, returnAt: { gt: new Date(now) } } })) status = 'stale_rejected';
@@ -195,6 +227,8 @@ export class CompanionService {
             }
           }
           const id = randomUUID(), manifest = content.manifest as unknown as ContentManifest;
+          const body = await projectLifetime(tx, petId, state, new Date(now));
+          if (body && candidate.semanticKey === 'eat') await consumeLifetimeMeal(tx, petId, body, new Date(now));
           state = beginAction(state, manifest, id, now);
           const execution = await tx.actionExecution.create({ data: { id, petId, contentVersionId: content.id, runId: run.id, startedAt: new Date(now), endsAt: new Date(now + manifest.durationMs), stateVersion: current.revision + 1, effects: { create: { phase: 'active', effect: { food: candidate.semanticKey === 'eat' ? -1 : 0, water: candidate.semanticKey === 'drink' ? -1 : 0 } } } } });
           current = await tx.petState.update({ where: { petId }, data: { state: json(state), revision: { increment: 1 }, executionId: execution.id, updatedAt: new Date(now) } });
@@ -208,7 +242,7 @@ export class CompanionService {
         const labels = { relaxed: '放松', curious: '好奇', happy: '开心', sleepy: '困倦', uneasy: '有些不安' };
         await this.event(tx, accountId, petId, `run:${run.id}`, 'mood', `它此刻${labels[candidate.mood]}。`, now);
       } else if (status === 'held') await this.event(tx, accountId, petId, `run:${run.id}`, 'hold', '它继续着原来的小日子。', now);
-      const result: DecisionResult = { runId: run.id, status, kind: candidate?.kind ?? null, reason: status === 'stale_rejected' ? 'CONTEXT_STALE' : answer.error ?? (status === 'held' ? 'CONTINUE_CURRENT_STATE' : candidate?.kind === 'utterance' ? 'UTTERANCE_QUEUED' : 'COMMITTED'), revision: current.revision };
+      const result: DecisionResult = { runId: run.id, status, kind: candidate?.kind ?? null, reason: status === 'stale_rejected' ? 'CONTEXT_STALE' : answer.error ?? (status === 'held' ? 'CONTINUE_CURRENT_STATE' : candidate?.kind === 'utterance' ? 'UTTERANCE_QUEUED' : candidate?.kind === 'event' ? 'EVENT_QUEUED' : 'COMMITTED'), revision: current.revision };
       await tx.behaviorRun.update({ where: { id: run.id }, data: { status, result: json(result), request: json(answer.request), response: answer.response === null ? Prisma.DbNull : json(answer.response), steps: json([{ kind: 'context', policyHash: LIFE_POLICY_HASH }, { kind: 'model', httpStatus: answer.httpStatus, latencyMs: answer.latencyMs, error: answer.error }, { kind: 'commit', before: row.revision, after: current.revision, executionId: current.executionId, leaseValid, versionsValid }]), finishedAt: new Date(now), traceExpiresAt: new Date(now + traceWindow) } });
       if (leaseValid) await tx.petState.update({ where: { petId }, data: { decisionOwner: null, decisionUntil: null } });
       if (source.scheduleToken !== undefined) {

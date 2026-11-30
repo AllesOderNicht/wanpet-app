@@ -11,16 +11,18 @@ import { AgentRunner, PET_ACTIVITIES } from './pet-agent';
 import { MemoryBackend, StoredMemory } from './memory-gateway';
 import { mayRemember } from './memory-policy';
 import { CompanionService } from './companion-service';
+import { retractEventEvidence } from './event-evidence';
 import { ImportantMemoryService } from './important-memory';
 import { GenerationWorkflow } from './generation-workflow';
 import type { ContextCursor } from '@wanpet/contracts' with { 'resolution-mode': 'import' };
 import { digest } from './security';
 import { randomInt } from 'node:crypto';
-import { ImageService, giftTopic } from './image-service';
+import { ImageService, explicitImageRequest, giftTopic } from './image-service';
 import { ChatExpressions } from './chat-expressions';
 import { conversationContext } from './chat-context';
 import { chatTiming, type ChatTiming } from './chat-stream-timing';
 import { ChatLiveHub } from './chat-live-hub';
+import { assertPetAlive } from './pet-lifetime';
 import { ChatTravel } from './chat-travel';
 
 const active = ['queued', 'running'];
@@ -103,11 +105,12 @@ export class ChatService implements OnModuleInit, OnModuleDestroy {
     let created = false;
     const result = await this.game.mutate(identity, key, 'chat.send', { text, surface: body.surface, ...(imageIds.length ? { imageIds } : {}), ...(body.imageIntent ? { imageIntent: true } : {}) }, async tx => {
       const room = await this.room(identity, tx);
+      await assertPetAlive(tx, room.petId);
       if (await tx.chatTurn.findFirst({ where: { petId: room.petId, status: { in: active } } })) throw new ApiError(409, 'CHAT_BUSY', 'Wait for the current reply');
       await this.reserve(tx, identity);
       await tx.petUtteranceJob.updateMany({ where: { run: { petId: room.petId }, status: { in: ['queued', 'generating'] } }, data: { status: 'cancelled', error: 'USER_MESSAGE', context: Prisma.DbNull, finishedAt: await databaseNow(tx) } });
       const cursor = await this.important.cursor(identity.accountId, tx);
-      const turn = await tx.chatTurn.create({ data: { memoryRevision: cursor.memoryRevision, memoryEpoch: cursor.memoryEpoch, petId: room.petId, sessionId: identity.sessionId, epoch: room.epoch, userText: text, surface: String(body.surface), imageRoll: randomInt(100), imageIntent: body.imageIntent === true } });
+      const turn = await tx.chatTurn.create({ data: { memoryRevision: cursor.memoryRevision, memoryEpoch: cursor.memoryEpoch, petId: room.petId, sessionId: identity.sessionId, epoch: room.epoch, userText: text, surface: String(body.surface), imageRoll: randomInt(100), imageIntent: body.imageIntent === true, createdAt: await databaseNow(tx) } });
       await this.travel.admit(tx, turn);
       if (imageIds.length) {
         if (!this.images) throw new ApiError(503, 'IMAGES_NOT_CONFIGURED', 'Images are not configured');
@@ -129,6 +132,7 @@ export class ChatService implements OnModuleInit, OnModuleDestroy {
       await tx.$queryRaw`SELECT "petId" FROM "ChatRoom" WHERE "petId"=${room.petId}::uuid FOR UPDATE`;
       controlledAttempt = turn.attempt;
       if (action === 'retry') {
+        await assertPetAlive(tx, turn.petId);
         if (turn.origin !== 'user') throw new ApiError(409, 'CHAT_NOT_RETRYABLE', 'Only user replies may be retried');
         if (!this.agent) throw new ApiError(503, 'CHAT_NOT_CONFIGURED', 'Chat is not configured');
         if (turn.status !== 'failed') throw new ApiError(409, 'CHAT_NOT_RETRYABLE', 'Only failed replies may be retried');
@@ -180,12 +184,26 @@ export class ChatService implements OnModuleInit, OnModuleDestroy {
   }
   async memories(identity: Identity): Promise<PetMemories> {
     const room = await this.room(identity), result = await this.important.list(identity, room.petId, '', true);
-    return { items: result.items.map(m => ({ id: m.id, text: m.text, sourceTurnId: m.sourceTurnId, updatedAt: m.updatedAt, verification: m.verification })), status: 'ready' };
+    return { items: result.items.map(m => ({ id: m.id, text: m.text, sourceTurnId: m.sourceTurnId, sourceEventId: m.sourceEventId, revision: m.revision, updatedAt: m.updatedAt, verification: m.verification })), status: 'ready' };
   }
-  async manageMemory(_identity: Identity, _key: string, _action: 'update' | 'delete' | 'clear', _id?: string, _text?: string): Promise<{ status: number; body: { changed: boolean } }> {
-    throw new ApiError(409, 'MEMORY_VIA_CHAT', 'Correct or delete important memories through chat');
+  async manageMemory(identity: Identity, key: string, action: 'update' | 'delete' | 'clear', id?: string, text?: string, revision?: unknown): Promise<{ status: number; body: { changed: boolean } }> {
+    if (action === 'clear' || !id) throw new ApiError(409, 'MEMORY_VIA_CHAT', 'Manage other important memories through chat');
+    return this.game.mutate(identity, key, 'event-memory.' + action, { id, text: text ?? null, revision: revision ?? null }, async tx => {
+      const room = await this.room(identity, tx);
+      const entry = await tx.memoryEntry.findFirst({ where: { id, accountId: identity.accountId, petId: room.petId, status: 'active' } });
+      if (!entry?.sourceEventId) throw new ApiError(409, 'MEMORY_VIA_CHAT', 'Manage other important memories through chat');
+      if (revision !== entry.revision) throw new ApiError(409, 'REVISION_CONFLICT', 'Refresh the event memory');
+      if (action === 'update' && (!text || !mayRemember(text, true))) throw new ApiError(400, 'MEMORY_NOT_ALLOWED', 'This content cannot be saved');
+      const at = await databaseNow(tx);
+      await tx.memoryEntry.update({ where: { id }, data: { text: action === 'delete' ? '' : text, status: action === 'delete' ? 'deleted' : 'active',
+        sourceTurnId: null, revision: { increment: 1 }, updatedAt: at } });
+      await retractEventEvidence(tx, identity.accountId, id, at);
+      await tx.accountMemoryState.update({ where: { accountId: identity.accountId }, data: { memoryRevision: { increment: 1 }, ...(action === 'delete' && { memoryEpoch: { increment: 1 } }) } });
+      return { status: 200, body: { changed: true } };
+    });
   }
   private async guard(tx: Transaction, original: ChatTurn) {
+    await assertPetAlive(tx, original.petId);
     await tx.$queryRaw`SELECT "petId" FROM "ChatRoom" WHERE "petId"=${original.petId}::uuid FOR UPDATE`;
     const current = await tx.chatTurn.findUniqueOrThrow({ where: { id: original.id }, include: { room: true } });
     if (!current.sessionId || current.origin !== 'user' || current.hidden || current.status !== 'running' || current.attempt !== original.attempt || current.room.epoch !== original.epoch) throw new Error('CHAT_CONTEXT_CHANGED');
@@ -217,7 +235,7 @@ export class ChatService implements OnModuleInit, OnModuleDestroy {
     return { owner: { name: memory.preferredAddress ?? account.username }, pet: { id: petId, nickname, displayName: presentation?.displayName ?? null }, life: { ...companion.life, ...(companion.life.profile ? { profile: { ...companion.life.profile, nickname } } : {}), memories: [] }, environment: companion.environment, content: companion.content,
       chatExpressions: await this.expressions.catalog(identity, petId), travel: await this.travel.facts(identity, petId) };
   }
-  private async tool(turn: ChatTurn, identity: Identity, name: string, args: unknown, cursor: ContextCursor, callId = digest(JSON.stringify([name, args])).slice(0, 40)): Promise<any> {
+  private async tool(turn: ChatTurn, identity: Identity, name: string, args: unknown, cursor: ContextCursor, hasImages: boolean, callId = digest(JSON.stringify([name, args])).slice(0, 40)): Promise<any> {
     await this.game.db.$transaction(tx => this.guard(tx, turn));
     if (name === 'propose_trip' || name === 'confirm_trip') return this.travel.tool(identity, turn, name, args, callId);
     if (['generate_image', 'propose_image', 'gift_image'].includes(name)) {
@@ -228,7 +246,7 @@ export class ChatService implements OnModuleInit, OnModuleDestroy {
     if (name === 'delete_chat_expression') {
       return this.expressions.remove(identity, turn.petId, turn.id, callId, args);
     }
-    if (['search_memory', 'create_memory', 'update_memory', 'delete_memory', 'rename_pet', 'upsert_relation', 'propose_profile_change'].includes(name)) return this.important.call(identity, turn.petId, turn.id, callId, name, args, cursor);
+    if (['search_memory', 'create_memory', 'update_memory', 'delete_memory', 'rename_pet', 'upsert_relation', 'propose_profile_change'].includes(name)) return this.important.call(identity, turn.petId, turn.id, callId, name, args, cursor, hasImages);
     if (name === 'request_content_generation') return this.generation.request(identity, turn.petId, turn.id, callId, args, cursor);
     if (name === 'get_generation_job') { const body = object(args, ['jobId']); return this.generation.get(identity, resourceId(body.jobId)); }
     if (name === 'invite_pet' || name === 'request_pet_decision') {
@@ -256,6 +274,8 @@ export class ChatService implements OnModuleInit, OnModuleDestroy {
       const conversation = await conversationContext(this.game.db, turn.petId, cursor.memoryEpoch);
       const history = conversation.turns;
       const pictures = await this.images?.context([turn, ...history], identity.accountId) ?? [];
+      const petPortrait = pictures.length && this.images?.enabled && (turn.imageIntent || explicitImageRequest(turn.userText))
+        ? await this.images.chatPortrait(turn.petId).catch(() => null) : null;
       const prompt = JSON.stringify({ history: history.map(t => {
         const invitation = t.invitation as unknown as PetInvitation | null;
         return { ...(t.origin === 'pet' ? { origin: 'pet', mode: t.utteranceMode } : { user: t.userText }), at: t.createdAt.toISOString(), assistant: t.reply, ...(invitation ? { invitation: { activity: invitation.activity, outcome: invitation.outcome, stage: invitation.stage } } : {}) };
@@ -267,7 +287,7 @@ export class ChatService implements OnModuleInit, OnModuleDestroy {
       if (abort.signal.aborted) throw new Error('CHAT_CANCELLED');
       publisher = this.live.begin(turn.id, turn.attempt, abort.signal);
       timing('agent_run_start', { bytes: Buffer.byteLength(prompt) });
-      await this.agent!.run({ prompt, images: pictures.map(p => p.path), signal: abort.signal, timing, live: publisher.publish, tool: async (name, args, callId) => { const result = await this.tool(turn, identity, name, args, cursor, callId); if (result?.cursor) { cursor = result.cursor; failureCursor = cursor; } return result; }, text: async text => { await this.emit(turn, 'text', { text }, { reply: text }, cursor, timing); chars = text.length; }, progress: (tool, status) => this.emit(turn, 'status', { tool, status }) });
+      await this.agent!.run({ prompt, images: pictures.map(p => p.path), petPortrait: petPortrait ?? undefined, signal: abort.signal, timing, live: publisher.publish, tool: async (name, args, callId) => { const result = await this.tool(turn, identity, name, args, cursor, pictures.length > 0, callId); if (result?.cursor) { cursor = result.cursor; failureCursor = cursor; } return result; }, text: async text => { await this.emit(turn, 'text', { text }, { reply: text }, cursor, timing); chars = text.length; }, progress: (tool, status) => this.emit(turn, 'status', { tool, status }) });
       const proposalText = await this.travel.presentation(identity, turn);
       if (proposalText) {
         publisher.publish(proposalText);

@@ -175,7 +175,7 @@ export function petHealthPercent(life?: CatLifeView | null, health?: number): nu
 }
 export interface ChatStreamDone { attempt: number; cursor: number }
 export interface ChatStreamError { code: string; retryable: boolean }
-export interface PetMemoryView { id: string; text: string; sourceTurnId: string | null; updatedAt: string; verification?: 'active' | 'legacy_unverified' }
+export interface PetMemoryView { sourceEventId?: string | null; revision?: number; id: string; text: string; sourceTurnId: string | null; updatedAt: string; verification?: 'active' | 'legacy_unverified' }
 export interface PetMemories { items: PetMemoryView[]; status: 'ready' | 'unavailable' | 'pending' }
 export interface SpeechJobView { id: string; status: 'queued' | 'running' | 'completed' | 'failed' | 'cancelled'; text: string; error: string | null }
 export interface MediaView { id: string; width: number; height: number; kind: 'upload' | 'chat' | 'postcard' }
@@ -193,3 +193,7 @@ export interface ImageBudgetView { limitFen: number; usedFen: number; resetsAt: 
 // Mutating requests require an Idempotency-Key header.
 // The authenticated identity comes from the session, never a body-supplied playerId.
 export type * from './companion.js';
+export type * from './life-events.js';
+
+export type { PetBirthInput, PetBirthView, PetAppearanceView } from './pet-birth.js';
+export type * from './lifetime.js';

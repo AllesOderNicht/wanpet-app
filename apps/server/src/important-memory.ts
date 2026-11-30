@@ -1,3 +1,4 @@
+import { recordTemperament } from './pet-temperament';
 import { Prisma } from '@prisma/client';
 import type { ContextCursor, ImportantMemoryView } from '@wanpet/contracts' with { 'resolution-mode': 'import' };
 import { CompanionService } from './companion-service';
@@ -6,8 +7,9 @@ import type { Identity } from './service';
 import { ApiError } from './errors';
 import { digest, object } from './security';
 import { chatText, resourceId } from './companion-input';
-import { mayRemember, explicitlyRemember } from './memory-policy';
-import { localTime } from './environment';
+import { mayRemember, explicitlyRemember, permitsMemory, statedInVisualChat } from './memory-policy';
+import { retractEventEvidence } from './event-evidence';
+import { proposeTrait } from './profile-evidence';
 import { defaultPetProfile } from './pet-profile';
 import { initialCat } from './cat-life';
 import { readRelations, RELATION_PREDICATES } from './relations';
@@ -27,7 +29,7 @@ export class ImportantMemoryService {
     return this.game.db.$transaction(async tx => {
       await this.companion.owned(tx, identity.accountId, petId);
       const items = await tx.memoryEntry.findMany({ where: { accountId: identity.accountId, status: { in: includeLegacy ? ['active', 'legacy_unverified'] : ['active'] }, OR: [{ scope: 'user' }, { petId }], ...(query ? { text: { contains: query.slice(0, 200), mode: 'insensitive' } } : {}) }, orderBy: { updatedAt: 'desc' }, take: 100 });
-      return { items: items.map((m): ImportantMemoryView => ({ id: m.id, scope: m.scope as ImportantMemoryView['scope'], kind: m.kind as ImportantMemoryView['kind'], canonicalKey: m.canonicalKey, text: m.text, revision: m.revision, sourceTurnId: m.sourceTurnId, updatedAt: m.updatedAt.toISOString(), verification: m.status as ImportantMemoryView['verification'] })), relations: await readRelations(tx, identity.accountId, petId), cursor: await this.cursor(identity.accountId, tx), status: 'ready' as const };
+      return { items: items.map((m): ImportantMemoryView => ({ id: m.id, scope: m.scope as ImportantMemoryView['scope'], kind: m.kind as ImportantMemoryView['kind'], canonicalKey: m.canonicalKey, text: m.text, revision: m.revision, sourceTurnId: m.sourceTurnId, sourceEventId: m.sourceEventId, updatedAt: m.updatedAt.toISOString(), verification: m.status as ImportantMemoryView['verification'] })), relations: await readRelations(tx, identity.accountId, petId), cursor: await this.cursor(identity.accountId, tx), status: 'ready' as const };
     }, { isolationLevel: 'RepeatableRead' });
   }
   private async project(tx: Transaction, accountId: string, petId: string, canonicalKey: string, text: string) {
@@ -36,7 +38,8 @@ export class ImportantMemoryService {
       const pet = await this.companion.owned(tx, accountId, petId), now = (await databaseNow(tx)).getTime();
       const defaults = defaultPetProfile(pet, initialCat(petId, now).temperament, now);
       await tx.pet.update({ where: { id: petId }, data: { nickname: text || '小伙伴' } });
-      await tx.petProfile.upsert({ where: { petId }, create: { petId, revision: 1, description: defaults.description, voice: defaults.voice, temperament: json(defaults.temperament) }, update: { revision: { increment: 1 } } });
+      const profile = await tx.petProfile.upsert({ where: { petId }, create: { petId, revision: 1, description: defaults.description, voice: defaults.voice, temperament: json(defaults.temperament) }, update: { revision: { increment: 1 } } });
+      await recordTemperament(tx, petId, new Date(now), profile.temperament);
       await tx.player.update({ where: { id: pet.playerId }, data: { revision: { increment: 1 } } });
     }
   }
@@ -45,7 +48,7 @@ export class ImportantMemoryService {
       OR: [{ createdAt: { lt: turn.createdAt } }, { createdAt: turn.createdAt, id: { lt: turn.id } }] }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }] });
     if (!confirmedPetName(turn.userText, name, previous?.reply)) throw new ApiError(409, 'PET_NAME_NOT_CONFIRMED', 'The owner must explicitly name the pet in chat');
   }
-  async call(identity: Identity, petId: string, turnId: string, callId: string, name: string, input: unknown, expected: ContextCursor) {
+  async call(identity: Identity, petId: string, turnId: string, callId: string, name: string, input: unknown, expected: ContextCursor, hasImages = false) {
     if (name === 'search_memory') {
       const args = object(input, ['query'], ['scope', 'includeLegacy']);
       const query = typeof args.query === 'string' && args.query.length <= 200 ? args.query : (() => { throw new ApiError(400, 'INVALID_INPUT', 'Invalid memory query'); })();
@@ -79,9 +82,18 @@ export class ImportantMemoryService {
       } else if (['create_memory', 'update_memory', 'delete_memory'].includes(name)) {
         const args = name === 'create_memory' ? object(input, ['scope', 'kind', 'canonicalKey', 'text']) : name === 'update_memory' ? object(input, ['memoryId', 'expectedRevision', 'text']) : object(input, ['memoryId', 'expectedRevision']);
         const text = name === 'delete_memory' ? '' : chatText(args.text, 1000);
-        if (text && (!mayRemember(text, explicitlyRemember(turn.userText)) || !mayRemember(turn.userText, explicitlyRemember(turn.userText)))) throw new ApiError(400, 'MEMORY_NOT_ALLOWED', 'This content cannot be saved');
+        const explicit = explicitlyRemember(turn.userText);
+        const allowedMessage = hasImages ? permitsMemory(turn.userText, explicit) : mayRemember(turn.userText, explicit);
+        if (text && (!mayRemember(text, explicit) || !allowedMessage)) throw new ApiError(400, 'MEMORY_NOT_ALLOWED', 'This content cannot be saved');
+        const requireStatement = (canonicalKey: unknown) => {
+          // Pet names have their own explicit naming/suggestion-confirmation check below.
+          if (text && hasImages && canonicalKey !== 'pet.display_name' && !statedInVisualChat(turn.userText, text, canonicalKey)) {
+            throw new ApiError(400, 'MEMORY_NOT_ALLOWED', 'This content cannot be saved without a statement from the owner');
+          }
+        };
         let entry;
         if (name === 'create_memory') {
+          requireStatement(args.canonicalKey);
           if (!scopes.includes(String(args.scope)) || !kinds.includes(String(args.kind)) || typeof args.canonicalKey !== 'string' || !/^[a-z][a-z0-9_.-]{0,179}$/.test(args.canonicalKey)) throw new ApiError(400, 'INVALID_INPUT', 'Invalid memory');
           if (args.kind === 'profile_fact' && !['user.preferred_address', 'pet.display_name'].includes(args.canonicalKey) || args.kind !== 'profile_fact' && ['user.preferred_address', 'pet.display_name'].includes(args.canonicalKey)) throw new ApiError(400, 'INVALID_INPUT', 'Invalid profile fact');
           if (args.canonicalKey === 'user.preferred_address' && (args.scope !== 'user' || text.length > 80) || args.canonicalKey === 'pet.display_name' && (args.scope !== 'pet' || text.length > 24)) throw new ApiError(400, 'INVALID_INPUT', 'Invalid name scope');
@@ -99,16 +111,15 @@ export class ImportantMemoryService {
         } else {
           entry = await tx.memoryEntry.findFirst({ where: { id: resourceId(args.memoryId), accountId: identity.accountId, status: { in: ['active', 'legacy_unverified'] }, OR: [{ scope: 'user' }, { petId }] } });
           if (!entry) throw new ApiError(404, 'MEMORY_NOT_FOUND', 'Memory was not found');
+          requireStatement(entry.canonicalKey);
           if (!Number.isSafeInteger(args.expectedRevision) || args.expectedRevision !== entry.revision) throw new ApiError(409, 'REVISION_CONFLICT', 'Read the memory again');
           if (entry.kind === 'profile_fact' && text.length > (entry.canonicalKey === 'pet.display_name' ? 24 : 80)) throw new ApiError(400, 'INVALID_INPUT', 'Name is too long');
           if (entry.canonicalKey === 'pet.display_name' && name !== 'delete_memory') await this.requirePetName(tx, turn, text);
           deleted = name === 'delete_memory';
           if (deleted) await tx.chatTurn.updateMany({ where: { id: { in: [turnId, ...(entry.sourceTurnId ? [entry.sourceTurnId] : [])] } }, data: { memorySuppressed: true } });
+          if (!deleted && entry.sourceTurnId && entry.sourceTurnId !== turnId) await tx.chatTurn.updateMany({ where: { id: entry.sourceTurnId }, data: { memorySuppressed: true } });
           entry = await tx.memoryEntry.update({ where: { id: entry.id }, data: { text, revision: { increment: 1 }, status: deleted ? 'deleted' : 'active', sourceTurnId: deleted ? null : turnId, updatedAt: now } });
-          if (deleted) {
-            await tx.memoryRelation.updateMany({ where: { evidenceMemoryId: entry.id, status: 'confirmed' }, data: { status: 'retracted', validTo: now, revision: { increment: 1 } } });
-            await tx.profileChangeProposal.updateMany({ where: { evidenceMemoryId: entry.id, status: 'pending' }, data: { status: 'cancelled' } });
-          }
+          await retractEventEvidence(tx, identity.accountId, entry.id, now);
         }
         if (entry.kind === 'profile_fact') await this.project(tx, identity.accountId, petId, entry.canonicalKey, text);
         result = { status: 'saved', operation: name, memoryId: entry.id, revision: entry.revision, changedFields: entry.kind === 'profile_fact' ? [entry.canonicalKey] : [] };
@@ -117,23 +128,7 @@ export class ImportantMemoryService {
         if (!['curiosity', 'sociability', 'sensitivity'].includes(String(args.traitKey)) || typeof args.delta !== 'number' || !Number.isFinite(args.delta) || Math.abs(args.delta) > .05 || args.delta === 0) throw new ApiError(400, 'INVALID_INPUT', 'Invalid personality proposal');
         const evidence = await tx.memoryEntry.findFirst({ where: { id: resourceId(args.evidenceMemoryId), accountId: identity.accountId, petId, status: 'active' } });
         if (!evidence) throw new ApiError(404, 'MEMORY_NOT_FOUND', 'Pet-specific evidence is required');
-        const pref = await tx.environmentPreference.findUnique({ where: { accountId: identity.accountId } });
-        const day = localTime(evidence.updatedAt.getTime(), pref?.timezone ?? 'UTC').localDate;
-        await tx.profileChangeProposal.upsert({ where: { petId_traitKey_evidenceMemoryId: { petId, traitKey: String(args.traitKey), evidenceMemoryId: evidence.id } }, create: { petId, traitKey: String(args.traitKey), delta: args.delta, evidenceMemoryId: evidence.id, localDate: day }, update: {} });
-        const proposals = await tx.profileChangeProposal.findMany({ where: { petId, traitKey: String(args.traitKey), status: 'pending', delta: args.delta > 0 ? { gt: 0 } : { lt: 0 }, evidence: { status: 'active' } } });
-        const recent = await tx.profileChangeProposal.findMany({ where: { petId, traitKey: String(args.traitKey), status: 'applied', appliedAt: { gte: new Date(now.getTime() - 7 * 86400000) } } });
-        const allowance = Math.max(0, .05 - recent.reduce((sum, p) => sum + Math.abs(p.delta), 0));
-        let applied = false;
-        if (new Set(proposals.map(p => p.localDate)).size >= 3 && allowance > 0) {
-          const pet = await this.companion.owned(tx, identity.accountId, petId), defaultProfile = defaultPetProfile(pet, initialCat(petId, now.getTime()).temperament, now.getTime());
-          const temperament = { ...(pet.profile?.temperament ?? defaultProfile.temperament) as Record<string, number> };
-          const delta = Math.sign(args.delta) * Math.min(.02, Math.abs(args.delta), allowance);
-          temperament[String(args.traitKey)] = Math.min(1, Math.max(0, temperament[String(args.traitKey)]! + delta));
-          await tx.petProfile.upsert({ where: { petId }, create: { petId, temperament: json(temperament) }, update: { temperament: json(temperament), revision: { increment: 1 } } });
-          await tx.profileChangeProposal.updateMany({ where: { id: { in: proposals.map(p => p.id) } }, data: { status: 'consumed' } });
-          await tx.profileChangeProposal.update({ where: { id: proposals[0]!.id }, data: { status: 'applied', delta, appliedAt: now } });
-          applied = true;
-        }
+        const applied = await proposeTrait(tx, identity.accountId, petId, String(args.traitKey), args.delta, evidence, now);
         result = { status: applied ? 'applied' : 'evidence_pending', traitKey: args.traitKey };
       } else if (name === 'upsert_relation') {
         const args = object(input, ['subject', 'predicate', 'object', 'evidenceMemoryId'], ['replacesRelationId', 'expectedRevision']);

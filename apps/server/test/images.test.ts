@@ -9,6 +9,7 @@ import { ImageStore, uploadedBytes } from '../src/image-store';
 import { explicitImageRequest, giftTopic, imageDimensions } from '../src/image-service';
 import { ImageProviderError, SeedreamProvider, seedreamResultUrl, validImageSize } from '../src/seedream';
 import { loadConfig } from '../src/config';
+import { CHARACTER_REFERENCE } from '../src/paths';
 import { mayRemember } from '../src/memory-policy';
 
 test('uploads are decoded, bounded, metadata-free and cannot select filesystem paths', async () => {
@@ -32,11 +33,14 @@ test('ordinary visual conversation and negated requests do not authorize paid ge
 });
 test('Seedream adapter requests exactly one image and bounds its result destination', async () => {
   const config = { apiKey: 'synthetic', baseUrl: 'https://ark.cn-beijing.volces.com/api/v3', model: 'doubao-seedream-test', size: '2K' as const, unitPriceFen: 22, dailyBudgetFen: 1000, referencePath: '/not-used' };
+  const png = await sharp({ create: { width: 32, height: 32, channels: 4, background: '#6753ab' } }).png().toBuffer();
+  const attachment = await sharp(png).jpeg().toBuffer();
   const provider = new SeedreamProvider(config, (async (_url, init) => {
-    const body = JSON.parse(String(init?.body)); assert.equal(body.sequential_image_generation, 'disabled'); assert.equal(body.stream, false); assert.equal(body.watermark, true); assert.equal(body.image.length, 1); assert.match(body.image[0], /^data:image\/jpeg;base64,/); assert.equal(init?.redirect, 'error');
+    const body = JSON.parse(String(init?.body)); assert.equal(body.sequential_image_generation, 'disabled'); assert.equal(body.stream, false); assert.equal(body.watermark, true); assert.equal(init?.redirect, 'error');
+    assert.deepEqual(body.image, ['data:image/png;base64,' + png.toString('base64'), 'data:image/jpeg;base64,' + attachment.toString('base64')]);
     return new Response(JSON.stringify({ data: [{ url: 'https://test.tos-cn-beijing.volces.com/a.jpg?signature=synthetic' }], usage: { generated_images: 1 } }));
   }) as typeof fetch);
-  assert.match((await provider.generate({ prompt: '猫', references: [Buffer.from('synthetic')], signal: AbortSignal.timeout(1000) })).url, /^https:/);
+  assert.match((await provider.generate({ prompt: '猫', references: [png, attachment], signal: AbortSignal.timeout(1000) })).url, /^https:/);
   for (const url of ['http://127.0.0.1/a', 'https://volces.com.evil.test/a', 'https://user:pass@foo.volces.com/a', 'https://foo.volces.com:444/a']) assert.throws(() => seedreamResultUrl(url));
   const reject = new SeedreamProvider(config, (async () => new Response('', { status: 400 })) as typeof fetch);
   await assert.rejects(reject.generate({ prompt: '猫', references: [], signal: AbortSignal.timeout(1000) }), (e: unknown) => e instanceof ImageProviderError && e.noCharge);
@@ -49,6 +53,7 @@ test('a provider key alone cannot enable unpriced image generation', () => {
   assert.throws(() => loadConfig({ ...env, SEEDREAM_MODEL: 'doubao-seedream-5-0-pro-260628', SEEDREAM_UNIT_PRICE_FEN: '12' }), /SEEDREAM_MODEL/);
   assert.throws(() => loadConfig({ ...env, SEEDREAM_MODEL: 'doubao-seedream-test' }), /PRICE/);
   const ready = loadConfig({ ...env, SEEDREAM_MODEL: 'doubao-seedream-test', SEEDREAM_UNIT_PRICE_FEN: '22' });
+  assert.equal(ready.images?.referencePath, CHARACTER_REFERENCE);
   assert.equal(ready.images?.dailyBudgetFen, 1000);
   assert.equal(loadConfig({...env, SEEDREAM_UNIT_PRICE_FEN:'12'}).images?.model, 'doubao-seedream-5-0-flash-260915');
 });

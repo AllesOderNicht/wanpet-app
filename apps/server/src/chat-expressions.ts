@@ -10,6 +10,7 @@ import { databaseNow, type Transaction } from './database';
 import { ImageService } from './image-service';
 import type { ImageProvider } from './seedream';
 import type { Identity } from './service';
+import { petCanAct } from './pet-lifetime';
 import { ApiError } from './errors';
 import { digest, object } from './security';
 import { resourceId } from './companion-input';
@@ -45,6 +46,7 @@ export class ChatExpressions implements OnModuleInit, OnModuleDestroy {
   async onModuleDestroy() { this.stopped = true; clearInterval(this.timer); await this.decisions.close(); await Promise.allSettled(this.work.values()); }
 
   private async validJob(tx: Transaction, job: ChatExpression) {
+    if (!await petCanAct(tx, job.petId)) return false;
     return !job.deletedAt && validExpressionContext(tx, { ...job, turnId: job.createdByTurnId }, false);
   }
   async view(identity: Identity, petId: string, db: Transaction = this.db) {

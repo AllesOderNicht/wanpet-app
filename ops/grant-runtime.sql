@@ -18,3 +18,8 @@ GRANT SELECT, INSERT, UPDATE ON "PetUtteranceJob" TO wanpet_app;
 GRANT SELECT, INSERT, UPDATE ON "EnvironmentPreference", "CityWeather", "PetState", "AppearanceVersion", "ContentVersion", "AssetArtifact", "PetCapability", "ActionExecution", "BehaviorHourPlan", "BehaviorScheduleSlot", "AccountMemoryState", "MemoryEntry", "MemoryEntity", "MemoryRelation", "ProfileChangeProposal", "GenerationJob", "GenerationBudget" TO wanpet_app;
 GRANT SELECT, INSERT ON "ActionEffectLedger", "CompanionToolCall" TO wanpet_app;
 GRANT SELECT, INSERT, UPDATE, DELETE ON "BehaviorRun", "RenderReceipt", "LifeEvent" TO wanpet_app;
+GRANT SELECT, INSERT, UPDATE ON "PetLifetime", "PetStoryEvent", "PetStoryDraftJob", "PetArtJob", "PetArtEdition", "PetArtBlob", "PetArtCall" TO wanpet_app;
+GRANT SELECT, INSERT ON "PetLifeMonth", "PetCareLedger", "PetTemperamentSnapshot" TO wanpet_app;
+GRANT SELECT, INSERT, UPDATE, DELETE ON "WorldBulletin" TO wanpet_app;
+GRANT SELECT, INSERT ON "PetStoryEvidence", "PetStoryTurnEvidence" TO wanpet_app;
+GRANT DELETE ON "PetArtBlob" TO wanpet_app;

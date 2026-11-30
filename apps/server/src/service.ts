@@ -7,7 +7,9 @@ import { ApiError } from './errors';
 import { digest, Passwords, token } from './security';
 import { rollTripRewards, storedRewards, TEST_TRIP, tripView } from './travel';
 import { planPostcard } from './postcard-images';
-import { interruptForTravel } from './life-executor';
+import { assertPetAlive, createLifetime, petIsAlive } from './pet-lifetime';
+import { initialCat } from './cat-life';
+import { stopRoomAction } from './life-executor';
 import type { Config } from './config';
 
 const STARTER = { version: 'starter-v1', speciesId: 'test_species', nickname: '测试宠物', items: [{ itemId: 'test_food', quantity: 3 }, { itemId: 'test_supply', quantity: 1 }] };
@@ -31,7 +33,7 @@ export class GameService {
       throw error;
     }
   }
-  private async lock(tx: Transaction, accountId: string) {
+  async lock(tx: Transaction, accountId: string) {
     await tx.$queryRaw`SELECT id FROM "Account" WHERE id = ${accountId}::uuid FOR UPDATE`;
   }
   private async session(tx: Transaction, account: { id: string; email: string | null; username: string }): Promise<AuthResponse> {
@@ -135,18 +137,28 @@ export class GameService {
     const result = await this.mutate(identity, key, 'initialize', {}, async tx => {
       const existing = await tx.player.findUnique({ where: { accountId: identity.accountId } });
       if (!existing) {
-        const petId = randomUUID();
-        const created = await tx.player.create({ data: {
-          accountId: identity.accountId,
-          pets: { create: { id: petId, speciesId: STARTER.speciesId, nickname: STARTER.nickname } },
-          inventory: { create: STARTER.items },
-          grant: { create: { configVersion: STARTER.version, items: STARTER.items } },
-        } });
-        await tx.player.update({ where: { id: created.id }, data: { activePetId: petId } });
+        if (await tx.petArtJob.findFirst({ where: { accountId: identity.accountId, month: 1 } })) throw new ApiError(409, 'PET_BIRTH_PENDING', 'Resume your pet birth first');
+        await this.createPlayerPet(tx, identity.accountId, randomUUID(), STARTER.speciesId, STARTER.nickname);
       }
       return { status: existing ? 200 : 201, body: await this.snapshotIn(tx, identity.accountId) };
     });
     return { status: result.status, snapshot: result.body };
+  }
+  private async createPlayerPet(tx: Transaction, accountId: string, petId: string, speciesId: string, nickname: string) {
+    const player = await tx.player.create({ data: {
+      accountId, pets: { create: { id: petId, speciesId, nickname } }, inventory: { create: STARTER.items },
+      grant: { create: { configVersion: STARTER.version, items: STARTER.items } },
+    } });
+    await tx.player.update({ where: { id: player.id }, data: { activePetId: petId } });
+  }
+  /** Publish the first visible individual artwork and its birth in the same account-locked transaction. */
+  async activateBirth(tx: Transaction, accountId: string, petId: string, timezone: string, bornAt: Date, description = '') {
+    await this.createPlayerPet(tx, accountId, petId, 'custom_pet', '小丸');
+    const temperament = initialCat(petId, +bornAt).temperament;
+    // Preserve the owner's species and personality brief as user-provided profile data.
+    const brief = Array.from(description.trim()).slice(0, 500).join('');
+    await tx.petProfile.create({ data: { petId, temperament: { ...temperament }, description: brief, updatedAt: bornAt } });
+    await createLifetime(tx, petId, bornAt, timezone, 'birth', 3, { ...temperament });
   }
   async startTrip(identity: Identity, key: string, input: StartTripRequest) {
     return this.mutate<StartTripResponse>(identity, key, 'trip.start', input, tx => this.startTripIn(tx, identity, input));
@@ -163,7 +175,8 @@ export class GameService {
     }
     const now = await databaseNow(tx);
     const petView = (await this.snapshotIn(tx, identity.accountId)).pet;
-    await interruptForTravel(tx, petView.id, now.getTime());
+    await assertPetAlive(tx, petView.id, now);
+    await stopRoomAction(tx, petView.id, now.getTime(), 'TRAVEL_STARTED');
     const trip = await tx.trip.create({ data: {
       playerId: player.id, petId: petView.id, configVersion: TEST_TRIP.version, destinationId: TEST_TRIP.destinationId,
       loadout: input.loadoutItemIds, rewards: rollTripRewards(), startedAt: now,
@@ -183,7 +196,16 @@ export class GameService {
       if (trip.claimedAt) return { status: 200, body: trip.claimResponse as unknown as ClaimTripResponse };
       const now = await databaseNow(tx);
       if (now < trip.returnAt) throw new ApiError(409, 'TRIP_NOT_READY', 'The pet has not returned yet');
-      const stored = storedRewards(trip.rewards);
+      let ownerPetId = trip.petId;
+      if (!ownerPetId) {
+        const job = await tx.imageJob.findUnique({ where: { tripId: id }, select: { petId: true } });
+        const pets = await tx.pet.findMany({ where: { playerId: trip.playerId }, select: { id: true } });
+        ownerPetId = pets.find(pet => pet.id === job?.petId)?.id ?? (pets.length === 1 ? pets[0]!.id : null);
+        if (!ownerPetId) throw new ApiError(409, 'TRIP_PET_UNKNOWN', 'This historical trip has no unambiguous pet');
+      }
+      const finishedAlive = await petIsAlive(tx, ownerPetId, trip.returnAt);
+      if (!finishedAlive) await tx.imageJob.updateMany({ where: { tripId: id }, data: { status: 'cancelled', error: 'TRIP_INTERRUPTED', imageId: null, resultUrl: null } });
+      const stored = finishedAlive ? storedRewards(trip.rewards) : [];
       const rewards = stored.map(({ itemId, quantity }) => ({ itemId, quantity }));
       for (const reward of stored) {
         const key = { playerId: trip.playerId, itemId: reward.itemId };

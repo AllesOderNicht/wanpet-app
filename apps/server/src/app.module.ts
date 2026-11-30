@@ -1,4 +1,10 @@
 import { Body, Controller, DynamicModule, Get, HttpCode, Inject, Module, Param, Post, Put, Req, Res } from '@nestjs/common';
+import { LifeEventsController } from './life-events-controller';
+import { LifeEventsService } from './life-events';
+import { PetBirthController } from './pet-birth-controller';
+import { PetBirthService } from './pet-birth';
+import { LifetimeController } from './lifetime-controller';
+import { LifetimeService } from './pet-lifetime';
 import { Config } from './config';
 import { Database } from './database';
 import { ApiError } from './errors';
@@ -120,11 +126,14 @@ class ApiController {
 @Module({})
 export class AppModule {
   static configure(config: Config): DynamicModule {
-    return { module: AppModule, controllers: [ApiController, ChatController, ImageController, CompanionController], providers: [
+    return { module: AppModule, controllers: [ApiController, ChatController, ImageController, CompanionController, LifetimeController, LifeEventsController, PetBirthController], providers: [
       { provide: 'WANPET_CONFIG', useValue: config },
+      { provide: LifetimeService, inject: [GameService], useFactory: (game: GameService) => new LifetimeService(game, config.lifetimeRollout?.legacyPercent) },
+      { provide: PetBirthService, inject: [GameService, CompanionService], useFactory: (game: GameService, companion: CompanionService) => new PetBirthService(game, companion, config) },
+      { provide: LifeEventsService, inject: [CompanionService], useFactory: (companion: CompanionService) => new LifeEventsService(companion, config.eventAuthor) },
       { provide: Database, useFactory: () => new Database({ datasources: { db: { url: config.databaseUrl } } }) }, GameService, CatLifeService,
       { provide: EnvironmentService, inject: [GameService], useFactory: (game: GameService) => new EnvironmentService(game, config.companion?.weather) },
-      { provide: CompanionService, inject: [GameService, EnvironmentService, JevDecisions], useFactory: (game: GameService, environment: EnvironmentService, jev: JevDecisions) => new CompanionService(game, environment, jev, !!config.chat) },
+      { provide: CompanionService, inject: [GameService, EnvironmentService, JevDecisions], useFactory: (game: GameService, environment: EnvironmentService, jev: JevDecisions) => new CompanionService(game, environment, jev, !!config.chat, !!config.eventAuthor) },
       { provide: UtteranceService, inject: [CompanionService], useFactory: (companion: CompanionService) => new UtteranceService(companion, config, config.chat ? new CodexPetAgent(config.chat) : undefined) },
       { provide: ImportantMemoryService, inject: [CompanionService], useFactory: (companion: CompanionService) => new ImportantMemoryService(companion) },
       { provide: GenerationWorkflow, inject: [CompanionService], useFactory: (companion: CompanionService) => new GenerationWorkflow(companion, config, config.images ? new SeedreamProvider(config.images) : undefined) },

@@ -88,6 +88,8 @@ test('server-owned companion acceptance', { timeout: 60000 }, async t => {
         enter(); await release;
         return new Response(JSON.stringify({ current: { time: Math.floor(Date.now() / 1000), temperature_2m: 18, weather_code: 61 } }));
       });
+      // Force the request being revoked to reach this test's delayed provider, even on a reused DB.
+      await db.cityWeather.deleteMany({ where: { cityId: first.body.cityId! } });
       const pending = environment.snapshot(identity.accountId); await started;
       await environment.revoke(identity, 'revoke-city'); finish();
       const after = await pending;
@@ -105,6 +107,8 @@ test('server-owned companion acceptance', { timeout: 60000 }, async t => {
       const previous = await db.environmentPreference.findUniqueOrThrow({ where: { accountId: identity.accountId } });
       const request = { expectedRevision: previous.revision, timezone: 'Asia/Shanghai', city: { name: '杭州', countryCode: 'CN', latitude: 30.27, longitude: 120.15 } };
       const saved = await environment.update(identity, 'city-weather-outage', request);
+      // This case exercises an uncached city while the provider is down, even on a reused test database.
+      await db.cityWeather.deleteMany({ where: { cityId: saved.body.cityId! } });
       const unavailable = await environment.snapshot(identity.accountId);
       assert.equal(unavailable.cityLabel, '杭州'); assert.equal(unavailable.consent, 'granted'); assert.equal(unavailable.weatherCode, 'unknown');
       assert.equal(unavailable.weatherStatus, 'unavailable');

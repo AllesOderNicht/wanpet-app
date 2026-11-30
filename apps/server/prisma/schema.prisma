@@ -69,6 +69,16 @@ model Pet {
   @@unique([id, playerId])
 }
 
+model PetTemperamentSnapshot {
+  id BigInt @id @default(autoincrement())
+  petId String @db.Uuid
+  effectiveAt DateTime @db.Timestamptz(3)
+  curiosity Float
+  sociability Float
+  sensitivity Float
+  @@index([petId, effectiveAt, id])
+}
+
 model PetProfile {
   petId String @id @db.Uuid
   revision Int @default(1)
@@ -616,6 +626,7 @@ model AccountMemoryState {
   account Account @relation(fields: [accountId], references: [id], onDelete: Restrict)
 }
 model MemoryEntry {
+  sourceEventId String? @unique @db.Uuid
   id String @id @default(uuid()) @db.Uuid
   accountId String @db.Uuid
   petId String? @db.Uuid
@@ -714,4 +725,156 @@ model CompanionToolCall {
   result Json
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   @@id([turnId, callId])
+}
+
+model PetStoryEvent {
+  chatEvidenceWithdrawn Boolean @default(false)
+  chatEvidenceBefore DateTime? @db.Timestamptz(3)
+  id String @id @default(uuid()) @db.Uuid
+  accountId String @db.Uuid
+  petId String @db.Uuid
+  originRunId String @unique @db.Uuid
+  newsSourceId String? @db.VarChar(160)
+  consentRevision Int @default(0)
+  revision Int @default(1)
+  status String @default("open")
+  draft Json
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  expiresAt DateTime @db.Timestamptz(3)
+  acceptedAt DateTime? @db.Timestamptz(3)
+  responseText String? @db.VarChar(500)
+  memoryEpoch Int
+  outcome Json?
+  leaseToken String? @db.Uuid
+  leaseUntil DateTime? @db.Timestamptz(3)
+  @@unique([petId, newsSourceId])
+  @@index([status, expiresAt])
+  @@index([petId, status, createdAt])
+  @@index([petId, chatEvidenceBefore])
+}
+model PetStoryDraftJob {
+  runId String @id @db.Uuid
+  petId String @db.Uuid
+  status String @default("queued")
+  updatedAt DateTime @default(now()) @db.Timestamptz(3)
+  @@index([status, updatedAt])
+}
+
+model PetArtJob {
+  id String @id @default(uuid()) @db.Uuid
+  accountId String @db.Uuid
+  petId String @db.Uuid
+  month Int
+  timezone String @db.VarChar(100)
+  description String @default("")
+  references Bytes[]
+  status String @default("queued") @db.VarChar(20)
+  error String? @db.VarChar(64)
+  notBefore DateTime @default(now()) @db.Timestamptz(3)
+  lease String? @db.Uuid
+  attempt Int @default(0)
+  skillHash String? @db.Char(64)
+  baseImage Bytes?
+  actionSheet Bytes?
+  contextRevision Int?
+  contextEpoch Int?
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  @@unique([petId, month])
+  @@index([status, notBefore])
+  @@index([accountId, month])
+}
+
+model PetArtEdition {
+  appearanceVersionId String @id @db.Uuid
+  petId String @db.Uuid
+  accountId String @db.Uuid
+  month Int
+  contentVersionId String @unique @db.Uuid
+  posterId String @db.Uuid
+  gifId String @db.Uuid
+  @@unique([petId, month])
+}
+
+model PetArtBlob {
+  id String @id @db.Uuid
+  accountId String @db.Uuid
+  bytes Bytes
+}
+
+model PetLifetime {
+  petId String @id @db.Uuid
+  bornAt DateTime @db.Timestamptz(3)
+  birthTimezone String @db.VarChar(80)
+  origin String
+  birthPillars Json?
+  anniversaryAt DateTime @db.Timestamptz(3)
+  nextAt DateTime @db.Timestamptz(3)
+  healthSeed String @default(uuid()) @db.Uuid
+  settledHours Int @default(0)
+  month Int @default(1)
+  health Int @default(100)
+  fullnessUnits Int @default(10000)
+  portions Int @default(0)
+  nextForageAt DateTime? @db.Timestamptz(3)
+  nextTendAt DateTime? @db.Timestamptz(3)
+  diedAt DateTime? @db.Timestamptz(3)
+  deathReason String?
+  @@index([diedAt, nextAt])
+}
+model PetLifeMonth {
+  petId String @db.Uuid
+  month Int
+  startedAt DateTime @db.Timestamptz(3)
+  profile Json
+  @@id([petId, month])
+}
+model PetCareLedger {
+  id String @id @default(uuid()) @db.Uuid
+  petId String @db.Uuid
+  source String
+  at DateTime @db.Timestamptz(3)
+  quantity Int
+  @@index([petId, at])
+}
+
+model PetArtCall {
+  id String @id @db.Uuid
+  jobId String @db.Uuid
+  step String @db.VarChar(12)
+  day String @db.VarChar(10)
+  reservedFen Int
+  actualFen Int?
+  reconciledAt DateTime? @db.Timestamptz(3)
+  status String @db.VarChar(20)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  finishedAt DateTime? @db.Timestamptz(3)
+  @@index([day, status])
+}
+
+model WorldBulletin {
+  id String @id
+  source String
+  title String @db.VarChar(320)
+  url String
+  topic String
+  occurredAt DateTime @db.Timestamptz(3)
+  latitude Float?
+  longitude Float?
+  @@index([occurredAt])
+}
+
+model PetStoryEvidence {
+  eventId String @db.Uuid
+  memoryId String @db.Uuid
+  revision Int
+  @@id([eventId, memoryId])
+  @@index([memoryId])
+}
+
+
+model PetStoryTurnEvidence {
+  eventId String @db.Uuid
+  turnId String @db.Uuid
+  @@id([eventId, turnId])
+  @@index([turnId])
 }

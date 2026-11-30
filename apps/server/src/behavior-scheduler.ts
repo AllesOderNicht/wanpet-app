@@ -1,3 +1,4 @@
+import { activePetPredicate, petCanAct } from './pet-lifetime';
 import { Prisma } from '@prisma/client';
 import { CompanionService } from './companion-service';
 import { databaseNow } from './database';
@@ -18,6 +19,7 @@ export class BehaviorScheduler {
       this.cursor = pets.length === 100 ? pets.at(-1)!.id : undefined;
       for (const pet of pets) await db.$transaction(async tx => {
         await this.companion.lock(tx, pet.player.accountId);
+        if (!await petCanAct(tx, pet.id)) return;
         await this.companion.settle(tx, await this.companion.ensure(tx, pet.player.accountId, pet.id));
       });
       const stuck = await db.behaviorRun.findMany({ where: { status: 'pending', startedAt: { lt: new Date(ms - 60000) } }, take: 100 });
@@ -31,7 +33,7 @@ export class BehaviorScheduler {
       });
       const claims = await db.$transaction(async tx => {
         const claimNow = (await databaseNow(tx)).getTime();
-        const due = await tx.$queryRaw<Array<{ petId: string }>>`SELECT "petId" FROM "PetState" WHERE enabled=true AND "nextDecisionAt"<=clock_timestamp() AND ("scheduleLeaseUntil" IS NULL OR "scheduleLeaseUntil"<=clock_timestamp()) ORDER BY "nextDecisionAt" LIMIT 4 FOR UPDATE SKIP LOCKED`;
+        const due = await tx.$queryRaw<Array<{ petId: string }>>`SELECT s."petId" FROM "PetState" s JOIN "Pet" p ON p.id=s."petId" JOIN "Player" u ON u.id=p."playerId" WHERE s.enabled=true AND ${activePetPredicate} AND s."nextDecisionAt"<=${new Date(claimNow)} AND (s."scheduleLeaseUntil" IS NULL OR s."scheduleLeaseUntil"<=${new Date(claimNow)}) ORDER BY s."nextDecisionAt" LIMIT 4 FOR UPDATE OF s SKIP LOCKED`;
         const rows = [];
         for (const pet of due) rows.push(await tx.petState.update({ where: { petId: pet.petId }, data: {
           // Reserve the fallback before inference: a crashed/unknown request is never replayed.

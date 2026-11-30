@@ -51,19 +51,20 @@ export function finishAction(previous: CatState, now: number, interrupted = fals
   return driftLife(state, now);
 }
 
-/** Called inside the account-locked departure transaction; no asynchronous home activity survives a trip. */
-export async function interruptForTravel(tx: import('./database').Transaction, petId: string, now: number) {
+/** The account lock serializes a room action ending with travel or permanent departure. */
+export async function stopRoomAction(tx: import('./database').Transaction, petId: string, now: number, reason: 'TRAVEL_STARTED' | 'PET_LIFE_ENDED') {
   const row = await tx.petState.findUnique({ where: { petId } });
   if (!row) return;
   const execution = row.executionId ? await tx.actionExecution.findUnique({ where: { id: row.executionId } }) : null;
   let state = row.state as unknown as CatState;
   if (execution?.status === 'active') {
-    const phase = execution.endsAt.getTime() <= now ? 'completed' : 'interrupted';
+    const ended = execution.endsAt.getTime();
+    const phase = ended < now || (ended === now && reason === 'TRAVEL_STARTED') ? 'completed' : 'interrupted';
     state = finishAction(state, now, phase === 'interrupted');
-    await tx.actionExecution.update({ where: { id: execution.id }, data: { status: phase, completedAt: new Date(now) } });
-    await tx.actionEffectLedger.create({ data: { executionId: execution.id, phase, effect: { reason: 'TRAVEL_STARTED' } } });
+    await tx.actionExecution.update({ where: { id: execution.id }, data: { status: phase, completedAt: phase === 'completed' ? execution.endsAt : new Date(now) } });
+    await tx.actionEffectLedger.create({ data: { executionId: execution.id, phase, effect: { reason } } });
   }
-  state = { ...driftLife(state, now), intent: null };
-  const saved = await tx.petState.update({ where: { petId }, data: { state: state as any, executionId: null, revision: { increment: 1 }, updatedAt: new Date(now) } });
+  state = { ...driftLife(state, now), intent: null, invitation: null };
+  const saved = await tx.petState.update({ where: { petId }, data: { state: state as any, executionId: null, ...(reason === 'PET_LIFE_ENDED' && { enabled: false, decisionOwner: null, decisionUntil: null }), revision: { increment: 1 }, updatedAt: new Date(now) } });
   await tx.petLife.update({ where: { petId }, data: { state: state as any, revision: saved.revision, updatedAt: new Date(now) } });
 }

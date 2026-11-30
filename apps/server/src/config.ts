@@ -1,15 +1,20 @@
 import { resolve } from 'node:path';
+import { CHARACTER_REFERENCE } from './paths';
 export interface Config {
+  lifetimeRollout?: { birthPercent: number; legacyPercent: number; generateArt: boolean };
   databaseUrl: string;
   port: number;
   host: string;
   origins: string[];
   mode: 'development' | 'test' | 'production';
   jev?: { baseUrl: string; apiKey: string; model: string; dailyCalls: number };
+  eventAuthor?: { baseUrl: string; apiKey: string; model: string };
   chat?: { baseUrl: string; apiKey: string; model: string; dailyTurns: number };
   memory?: { databaseUrl: string; apiKey: string };
   speech?: { apiKey: string; baseUrl: string; model: string };
   mediaRoot?: string;
+  teamoArt?: { baseUrl: string; apiKey: string };
+  petArt?: { dailyBudgetFen: number; unitReserveFen: number };
   companion?: { weather: boolean; generationDailyBudgetFen: number };
   images?: { apiKey: string; baseUrl: string; model: string; size: '2K'; unitPriceFen: number; dailyBudgetFen: number; referencePath: string };
 }
@@ -52,6 +57,12 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     if (!Number.isInteger(dailyTurns) || dailyTurns < 1 || dailyTurns > 10000) throw new Error('Invalid PET_CHAT_DAILY_TURNS');
     chat = { apiKey: jev.apiKey, baseUrl: jev.baseUrl, model, dailyTurns };
   } else if (env.PET_CHAT_ENABLED && env.PET_CHAT_ENABLED !== 'false') throw new Error('PET_CHAT_ENABLED must be true or false');
+  if (env.PET_EVENTS_ENABLED !== undefined && !['true', 'false'].includes(env.PET_EVENTS_ENABLED)) throw new Error('Invalid PET_EVENTS_ENABLED');
+  const enableEvents = env.PET_EVENTS_ENABLED === 'true' || (env.PET_EVENTS_ENABLED === undefined && !!jev);
+  if (enableEvents && !jev) throw new Error('TOKEN_HUB_API_KEY is required for life events');
+  const eventModel = env.PET_EVENT_MODEL ?? chat?.model ?? 'claude-haiku-5.5';
+  if (enableEvents && !/^claude-haiku-[a-z0-9.-]+$/.test(eventModel)) throw new Error('PET_EVENT_MODEL must name a supported TokenHub text model');
+  const eventAuthor = enableEvents && jev ? { baseUrl: jev.baseUrl, apiKey: jev.apiKey, model: eventModel } : undefined;
   let memory: Config['memory'];
   if (env.MEM0_DATABASE_URL) {
     if (!chat) throw new Error('Pet chat must be enabled for mem0');
@@ -69,6 +80,34 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     if (!/^qwen[\w.-]+asr[\w.-]*$/.test(model)) throw new Error('Invalid ASR_MODEL');
     speech = { apiKey: env.ASR_API_KEY, baseUrl: base.toString().replace(/\/$/, ''), model };
   }
+  function percent(key: string, fallback: number) {
+    const value = env[key] === undefined ? fallback : Number(env[key]);
+    if (!Number.isInteger(value) || value < 0 || value > 100 || env[key] === '') throw new Error('Invalid ' + key);
+    return value;
+  }
+  if (env.PET_ART_GENERATION_ENABLED !== undefined && !['true','false'].includes(env.PET_ART_GENERATION_ENABLED)) throw new Error('Invalid PET_ART_GENERATION_ENABLED');
+  if (env.PET_EDITORIAL_FEED_URL) {
+    const editorial = new URL(env.PET_EDITORIAL_FEED_URL);
+    if (editorial.protocol !== 'https:' || editorial.username || editorial.password || editorial.hash) throw new Error('Invalid PET_EDITORIAL_FEED_URL');
+  }
+  const lifetimeRollout = { birthPercent: percent('PET_BIRTH_ROLLOUT_PERCENT',100),
+    legacyPercent: percent('PET_LEGACY_LIFETIME_PERCENT', mode === 'production' ? 0 : 100),
+    generateArt: env.PET_ART_GENERATION_ENABLED !== 'false' };
+  if (env.PET_NEWS_ENABLED !== undefined && !['true','false'].includes(env.PET_NEWS_ENABLED)) throw new Error('Invalid PET_NEWS_ENABLED');
+  let teamoArt: Config['teamoArt'];
+  if (env.TEAMOROUTER_API_KEY) {
+    const baseUrl = env.TEAMOROUTER_BASE_URL?.replace(/\/+$/, '');
+    if (baseUrl !== 'https://api.teamorouter.com/v1') throw new Error('Invalid TEAMOROUTER_BASE_URL');
+    teamoArt = { baseUrl, apiKey: env.TEAMOROUTER_API_KEY };
+  }
+  let petArt: Config['petArt'];
+  if (env.PET_ART_DAILY_BUDGET_FEN !== undefined || env.PET_ART_UNIT_RESERVE_FEN !== undefined) {
+    const dailyBudgetFen = Number(env.PET_ART_DAILY_BUDGET_FEN);
+    const unitReserveFen = Number(env.PET_ART_UNIT_RESERVE_FEN);
+    if (!Number.isSafeInteger(dailyBudgetFen) || dailyBudgetFen < 0 || !Number.isSafeInteger(unitReserveFen) || unitReserveFen < 1
+      || dailyBudgetFen > 2147483647 || unitReserveFen > 100000) throw new Error('Configure the pet art budget and per-call reservation in fen');
+    petArt = { dailyBudgetFen, unitReserveFen };
+  }
   let images: Config['images'];
   if (env.SEEDREAM_API_KEY) {
     const base = new URL(env.SEEDREAM_BASE_URL ?? 'https://ark.cn-beijing.volces.com/api/v3');
@@ -79,10 +118,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     if (!Number.isSafeInteger(unitPriceFen) || unitPriceFen < 1 || unitPriceFen > 10000) throw new Error('Configure a verified SEEDREAM_UNIT_PRICE_FEN');
     if (model === 'doubao-seedream-5-0-flash-260915' && unitPriceFen < 12) throw new Error('SEEDREAM_UNIT_PRICE_FEN is below the verified 2K price');
     if (!Number.isSafeInteger(dailyBudgetFen) || dailyBudgetFen < 1 || dailyBudgetFen > 100000) throw new Error('Invalid IMAGE_DAILY_BUDGET_FEN');
-    images = { apiKey: env.SEEDREAM_API_KEY, baseUrl: base.toString().replace(/\/$/, ''), model, size: '2K', unitPriceFen, dailyBudgetFen, referencePath: resolve(env.PET_IMAGE_REFERENCE_PATH ?? 'assets/characters/calico/calico-character-reference-v1.png') };
+    images = { apiKey: env.SEEDREAM_API_KEY, baseUrl: base.toString().replace(/\/$/, ''), model, size: '2K', unitPriceFen, dailyBudgetFen, referencePath: resolve(env.PET_IMAGE_REFERENCE_PATH ?? CHARACTER_REFERENCE) };
   }
   const generationDailyBudgetFen = Number(env.PET_CONTENT_DAILY_BUDGET_FEN ?? 0);
   if (!Number.isSafeInteger(generationDailyBudgetFen) || generationDailyBudgetFen < 0 || generationDailyBudgetFen > 100000) throw new Error('Invalid PET_CONTENT_DAILY_BUDGET_FEN');
   if (env.PET_WEATHER_ENABLED && !['true', 'false'].includes(env.PET_WEATHER_ENABLED)) throw new Error('Invalid PET_WEATHER_ENABLED');
-  return { companion: { weather: env.PET_WEATHER_ENABLED === 'true', generationDailyBudgetFen }, databaseUrl: url.toString(), port, host, origins, mode: mode as Config['mode'], mediaRoot: resolve(env.PET_MEDIA_DIR ?? '.data/pet-images'), ...(images ? { images } : {}), ...(jev ? { jev } : {}), ...(chat ? { chat } : {}), ...(memory ? { memory } : {}), ...(speech ? { speech } : {}) };
+  return { teamoArt, lifetimeRollout, ...(petArt ? { petArt } : {}), companion: { weather: env.PET_WEATHER_ENABLED === 'true', generationDailyBudgetFen }, databaseUrl: url.toString(), port, host, origins, mode: mode as Config['mode'], mediaRoot: resolve(env.PET_MEDIA_DIR ?? '.data/pet-images'), ...(eventAuthor ? { eventAuthor } : {}), ...(images ? { images } : {}), ...(jev ? { jev } : {}), ...(chat ? { chat } : {}), ...(memory ? { memory } : {}), ...(speech ? { speech } : {}) };
 }

@@ -7,6 +7,7 @@ import { databaseNow, type Transaction } from './database';
 import type { AgentRunner } from './pet-agent';
 import type { Config } from './config';
 import type { Identity } from './service';
+import { petCanAct } from './pet-lifetime';
 import { ApiError } from './errors';
 
 const json = (value: unknown) => value as Prisma.InputJsonValue;
@@ -48,7 +49,7 @@ export class UtteranceService {
     });
   }
   private async valid(tx: Transaction, job: Job) {
-    if (!job.context || !modes.includes(job.mode)) return false;
+    if (!job.context || !modes.includes(job.mode) || !await petCanAct(tx, job.run.petId)) return false;
     const context = job.context as unknown as Context;
     const [state, memory, pet, pref, chat] = await Promise.all([
       tx.petState.findUnique({ where: { petId: job.run.petId } }),

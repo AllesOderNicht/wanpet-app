@@ -22,13 +22,13 @@ export interface CompanionSnapshot {
   content: ContentManifest | null;
 }
 export type DecisionCandidate =
-  | { kind: 'hold'; description: string }
+  | { kind: 'hold' | 'event'; description: string }
   | { kind: 'utterance'; mode: UtteranceMode; description: string }
   | { kind: 'mood'; mood: PetMood['label']; description: string }
   | { kind: 'action'; semanticKey: string; contentVersionId: string; description: string };
 export interface DecisionResult {
   runId: string; status: 'applied' | 'held' | 'deferred' | 'stale_rejected' | 'failed' | 'unknown';
-  kind: 'action' | 'mood' | 'hold' | 'utterance' | null; reason: string; revision: number;
+  kind: 'action' | 'mood' | 'hold' | 'utterance' | 'event' | null; reason: string; revision: number;
 }
 export type UtteranceMode = 'question' | 'monologue' | 'thought';
 export interface PetUtteranceView { id: string; mode: UtteranceMode; text: string; createdAt: string }
@@ -43,7 +43,7 @@ export interface ContentManifest {
   artifacts: Array<{ id: string; sha256: string; bytes: number; width: number; height: number }>;
 }
 export interface GenerationJobView {
-  id: string; kind: 'action' | 'expression'; description: string; route: 'held_pose';
+  id: string; kind: 'action' | 'expression'; description: string; route: 'held_pose' | 'transparent_animation';
   status: 'queued' | 'submitted' | 'processing' | 'awaiting_review' | 'ready' | 'failed' | 'unknown' | 'budget_blocked' | 'obsolete' | 'cancelled';
   canUseNow: boolean; error: string | null; outputContentVersionId: string | null; createdAt: string;
 }
@@ -51,7 +51,7 @@ export interface JournalEvent { id: string; at: string; localDate: string; timez
 export interface ContextCursor { memoryRevision: number; memoryEpoch: number }
 export interface ImportantMemoryView {
   id: string; scope: 'user' | 'pet' | 'relationship'; kind: 'fact' | 'preference' | 'event' | 'profile_fact';
-  canonicalKey: string; text: string; revision: number; sourceTurnId: string | null; updatedAt: string;
+  canonicalKey: string; text: string; revision: number; sourceTurnId: string | null; sourceEventId?: string | null; updatedAt: string;
   verification: 'active' | 'legacy_unverified';
 }
 export interface RenderReceiptRequest {

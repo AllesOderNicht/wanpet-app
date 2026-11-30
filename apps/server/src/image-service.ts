@@ -1,3 +1,5 @@
+import { petCanAct, petIsAlive } from './pet-lifetime';
+import { CALICO_APPEARANCE, imageAppearance, individualPoster } from './pet-art-assets';
 import { OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { ChatTurn, ImageJob, MediaAsset, Prisma } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
@@ -102,8 +104,11 @@ export class ImageService implements OnModuleInit, OnModuleDestroy {
   }
   async asset(identity: Identity, id: string) {
     if (!imageId(id)) throw new ApiError(400, 'INVALID_INPUT', 'Invalid image id');
-    const row = await this.game.db.mediaAsset.findFirst({ where: { id, deletedAt: null, OR: [{ kind: 'postcard' }, { accountId: identity.accountId, OR: [{ turnId: null }, { turn: { hidden: false } }] }] } });
+    const row = await this.game.db.mediaAsset.findFirst({ where: { id, deletedAt: null, OR: [{ kind: 'postcard', accountId: null }, { accountId: identity.accountId, OR: [{ turnId: null }, { turn: { hidden: false } }] }] } });
     if (!row) throw new ApiError(404, 'IMAGE_NOT_FOUND', 'Image was not found');
+    if (row.kind === 'postcard' && row.accountId && !await this.game.db.imageJob.findFirst({ where: { accountId: identity.accountId, imageId: row.id, origin: 'postcard', status: { not: 'cancelled' }, trip: { claimedAt: { not: null } } }, select: { id: true } })) {
+      throw new ApiError(404, 'IMAGE_NOT_FOUND', 'Image was not found');
+    }
     return row;
   }
   async removeUpload(identity: Identity, key: string, id: string) {
@@ -143,7 +148,8 @@ export class ImageService implements OnModuleInit, OnModuleDestroy {
     await this.references(tx, turn, accountId, ids as string[]);
     const proposed = name === 'propose_image';
     const size = imageDimensions(turn.userText, body.prompt, body.aspectRatio);
-    const job = await tx.imageJob.create({ data: { accountId, petId: turn.petId, turnId: turn.id, epoch: turn.epoch, prompt: body.prompt.trim(), referenceIds: ids as string[], ...size,
+    const appearance = await imageAppearance(tx, turn.petId);
+    const job = await tx.imageJob.create({ data: { accountId, petId: turn.petId, turnId: turn.id, epoch: turn.epoch, prompt: body.prompt.trim(), referenceIds: ids as string[], ...size, appearance,
       origin: proposed ? 'proposal' : name === 'gift_image' ? 'gift' : 'request', status: proposed ? 'proposed' : this.enabled ? 'queued' : 'failed', error: !proposed && !this.enabled ? 'IMAGE_GENERATION_NOT_CONFIGURED' : null } });
     await this.event(tx, job); return imageJobView(job);
   }
@@ -151,6 +157,18 @@ export class ImageService implements OnModuleInit, OnModuleDestroy {
     if (job.turnId) await tx.chatEvent.create({ data: { turnId: job.turnId, type: 'image', data: { jobId: job.id, status: job.status, error: job.error, width: job.width, height: job.height } } });
   }
   private async valid(tx: Transaction, job: ImageJob) {
+    await this.game.lock(tx, job.accountId);
+    const now = await databaseNow(tx);
+    const trip = job.tripId ? await tx.trip.findUnique({ where: { id: job.tripId }, select: { returnAt: true, petId: true } }) : null;
+    const eligible = trip && trip.returnAt <= now
+      ? (!trip.petId || trip.petId === job.petId) && await petIsAlive(tx, job.petId, trip.returnAt)
+      : await petCanAct(tx, job.petId, now);
+    if (!eligible) {
+      await tx.imageCharge.updateMany({ where: { jobId: job.id, attempt: job.attempt, status: 'reserved' }, data: { status: 'uncertain' } });
+      await tx.imageJob.updateMany({ where: { id: job.id, attempt: job.attempt, status: { in: ['proposed', ...processing] } },
+        data: { status: 'cancelled', imageId: null, resultUrl: null, error: trip ? 'TRIP_INTERRUPTED' : 'PET_LIFE_ENDED' } });
+      return false;
+    }
     if (!job.turnId) return true;
     await tx.$queryRaw`SELECT "petId" FROM "ChatRoom" WHERE "petId"=${job.petId}::uuid FOR UPDATE`;
     return !!await tx.chatTurn.findFirst({ where: { id: job.turnId, hidden: false, epoch: job.epoch!, room: { epoch: job.epoch! } } });
@@ -183,24 +201,46 @@ export class ImageService implements OnModuleInit, OnModuleDestroy {
     return { enabled: this.enabled, limitFen: this.config.images?.dailyBudgetFen ?? 1000, usedFen: (await this.game.db.imageBudget.findUnique({ where: { day } }))?.usedFen ?? 0, resetsAt: new Date(Date.parse(day) + 86400000).toISOString() };
   }
   async postcards(identity: Identity, before?: string): Promise<Postcards> {
-    const prior = before ? await this.game.db.imageJob.findFirst({ where: { id: before, accountId: identity.accountId, origin: 'postcard', trip: { claimedAt: { not: null } } } }) : null;
+    const prior = before ? await this.game.db.imageJob.findFirst({ where: { id: before, accountId: identity.accountId, origin: 'postcard', status: { not: 'cancelled' }, trip: { claimedAt: { not: null } } } }) : null;
     if (before && !prior) throw new ApiError(404, 'IMAGE_JOB_NOT_FOUND', 'Postcard was not found');
-    const jobs = await this.game.db.imageJob.findMany({ where: { accountId: identity.accountId, origin: 'postcard', trip: { claimedAt: { not: null } }, ...(prior ? { OR: [{ createdAt: { lt: prior.createdAt } }, { createdAt: prior.createdAt, id: { lt: prior.id } }] } : {}) }, include: { image: true, trip: true }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 30 });
+    const jobs = await this.game.db.imageJob.findMany({ where: { accountId: identity.accountId, origin: 'postcard', status: { not: 'cancelled' }, trip: { claimedAt: { not: null } }, ...(prior ? { OR: [{ createdAt: { lt: prior.createdAt } }, { createdAt: prior.createdAt, id: { lt: prior.id } }] } : {}) }, include: { image: true, trip: true }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 30 });
     return { items: jobs.map(j => ({ tripId: j.tripId!, destinationId: j.destination!, theme: j.theme!, createdAt: j.createdAt.toISOString(), claimed: !!j.trip?.claimedAt, job: imageJobView(j) })), before: jobs.length === 30 ? jobs.at(-1)!.id : null };
   }
   private async fallback(tx: Transaction, job: ImageJob, error: string, unknown = false) {
-    const image = job.origin === 'postcard' ? await tx.mediaAsset.findFirst({ where: { kind: 'postcard', deletedAt: null, destination: job.destination, appearance: job.appearance, theme: job.theme, style: job.style }, orderBy: { createdAt: 'desc' } }) : null;
+    if (!await this.valid(tx, job)) return;
+    const current = await tx.imageJob.findUniqueOrThrow({ where: { id: job.id } });
+    if (current.status === 'cancelled' || current.attempt !== job.attempt) return;
+    const image = job.origin === 'postcard' ? await tx.mediaAsset.findFirst({ where: { kind: 'postcard', accountId: job.appearance?.startsWith('individual:') ? job.accountId : null, deletedAt: null, destination: job.destination, appearance: job.appearance, theme: job.theme, style: job.style }, orderBy: { createdAt: 'desc' } }) : null;
     const updated = await tx.imageJob.update({ where: { id: job.id }, data: { status: job.origin === 'postcard' ? 'fallback' : unknown ? 'unknown' : 'failed', error, resultUrl: null, imageId: image?.id } });
     await this.event(tx, updated);
   }
+  async chatPortrait(petId: string) {
+    const appearance = await imageAppearance(this.game.db, petId);
+    return this.petReference(petId, appearance);
+  }
+  private async petReference(petId: string, appearance: string | null) {
+    if (appearance?.startsWith('individual:')) {
+      const png = await individualPoster(this.game.db, petId, appearance.slice('individual:'.length));
+      if (!png || (await sharp(png).metadata()).format !== 'png') return null;
+      return png;
+    }
+    if (appearance !== CALICO_APPEARANCE || !this.config.images) return null;
+    return (await this.store.normalize(await readFile(this.config.images.referencePath))).data;
+  }
   private async dispatch(original: ImageJob, abort: AbortController) {
     let references: Buffer[];
+    let referenceError = 'PET_IMAGE_REFERENCE_UNAVAILABLE';
     try {
-      if (!this.config.images || original.origin === 'postcard' && original.appearance !== 'calico-v1') throw new Error('Image reference unavailable');
-      const pet = (await this.store.normalize(await readFile(this.config.images.referencePath))).data;
+      if (!this.config.images) throw new Error('Image generation unavailable');
+      let appearance = original.appearance;
+      // A chat job predating appearance keys is only identifiable if its pet is still the built-in calico.
+      if (!appearance && original.turnId && await imageAppearance(this.game.db, original.petId) === CALICO_APPEARANCE) appearance = CALICO_APPEARANCE;
+      const pet = await this.petReference(original.petId, appearance);
+      if (!pet) throw new Error('Pet portrait unavailable');
+      referenceError = 'IMAGE_REFERENCE_UNAVAILABLE';
       references = [pet, ...await Promise.all(original.referenceIds.map(id => this.store.read(id)))];
     } catch {
-      await this.game.db.$transaction(async tx => { const j = await tx.imageJob.findUniqueOrThrow({ where: { id: original.id } }); if (j.status === 'queued' && j.attempt === original.attempt) await this.fallback(tx, j, this.enabled ? 'IMAGE_REFERENCE_UNAVAILABLE' : 'IMAGE_GENERATION_NOT_CONFIGURED'); }); return;
+      await this.game.db.$transaction(async tx => { const j = await tx.imageJob.findUniqueOrThrow({ where: { id: original.id } }); if (j.status === 'queued' && j.attempt === original.attempt) await this.fallback(tx, j, this.enabled ? referenceError : 'IMAGE_GENERATION_NOT_CONFIGURED'); }); return;
     }
     const job = await this.game.db.$transaction(async tx => {
       if (!await this.valid(tx, original)) return null;
@@ -217,11 +257,14 @@ export class ImageService implements OnModuleInit, OnModuleDestroy {
     });
     if (!job) return;
     try {
-      const prompt = job.origin === 'postcard' ? job.prompt : '第一张参考图定义当前宠物的身份、毛色花纹和身体比例，请保持一致。后续参考图用于主人要求的内容、姿态或场景。\n' + job.prompt;
+      const directions = ['基于第一张参考图里的这只宠物作画，让它作为清晰可见的主角出现在画面中。保留它的物种、脸型、耳形、配色、花纹位置、身体比例和尾巴等可辨认的特征。'];
+      if (job.referenceIds.length) directions.push('第二张起只借用所需的姿势、构图、场景、道具或画风。逐处对照第一张图画主角的脸和身体，其他动物身上的斑纹、印记、颜色和肢体都留在原图。');
+      directions.push('请画这只宠物参与下面的场景。文字描述与图一外貌冲突时，以图一为准。', job.prompt);
+      const prompt = directions.join('\n');
       const result = await this.provider!.generate({ prompt, references, size: { width: job.width, height: job.height }, signal: AbortSignal.any([abort.signal, AbortSignal.timeout(120000)]) });
       await this.game.db.$transaction(async tx => {
         const valid = await this.valid(tx, job), current = await tx.imageJob.findUniqueOrThrow({ where: { id: job.id } });
-        await tx.imageCharge.updateMany({ where: { jobId: job.id, attempt: job.attempt, status: 'reserved' }, data: { status: 'charged' } });
+        await tx.imageCharge.updateMany({ where: { jobId: job.id, attempt: job.attempt, status: { in: ['reserved', 'uncertain'] } }, data: { status: 'charged' } });
         if (!valid || current.status !== 'submitted' || current.attempt !== job.attempt) return;
         const updated = await tx.imageJob.update({ where: { id: job.id }, data: { status: 'saving', resultUrl: result.url, nextAt: await databaseNow(tx) } }); await this.event(tx, updated);
       });
@@ -231,7 +274,7 @@ export class ImageService implements OnModuleInit, OnModuleDestroy {
         await this.valid(tx, job);
         const current = await tx.imageJob.findUniqueOrThrow({ where: { id: job.id } });
         const charge = await tx.imageCharge.findUniqueOrThrow({ where: { jobId_attempt: { jobId: job.id, attempt: job.attempt } } });
-        if (charge.status === 'reserved') {
+        if (charge.status === 'reserved' || (charge.status === 'uncertain' && noCharge)) {
           await tx.imageCharge.update({ where: { jobId_attempt: { jobId: job.id, attempt: job.attempt } }, data: { status: noCharge ? 'released' : 'uncertain' } });
           if (noCharge) { await tx.$executeRaw`SELECT pg_advisory_xact_lock(924801)`; await tx.imageBudget.update({ where: { day: charge.day }, data: { usedFen: { decrement: charge.amountFen } } }); }
         }
@@ -251,7 +294,7 @@ export class ImageService implements OnModuleInit, OnModuleDestroy {
         const valid = await this.valid(tx, job), current = await tx.imageJob.findUniqueOrThrow({ where: { id: job.id } });
         if (!valid || current.status !== 'saving' || current.attempt !== job.attempt) return false;
         const shared = job.origin === 'postcard';
-        const asset = await tx.mediaAsset.create({ data: { id: job.id, accountId: shared ? null : job.accountId, turnId: job.turnId, kind: shared ? 'postcard' : 'chat', width: data.width, height: data.height, bytes: data.bytes, ...(shared ? { destination: job.destination, appearance: job.appearance, theme: job.theme, style: job.style } : {}) } });
+        const asset = await tx.mediaAsset.create({ data: { id: job.id, accountId: shared && !job.appearance?.startsWith('individual:') ? null : job.accountId, turnId: job.turnId, kind: shared ? 'postcard' : 'chat', width: data.width, height: data.height, bytes: data.bytes, ...(shared ? { destination: job.destination, appearance: job.appearance, theme: job.theme, style: job.style } : {}) } });
         const updated = await tx.imageJob.update({ where: { id: job.id }, data: { status: 'completed', imageId: asset.id, resultUrl: null } }); await this.event(tx, updated); return true;
       });
       if (!published && !await this.game.db.mediaAsset.findFirst({ where: { id: job.id, deletedAt: null } })) await this.store.remove(job.id);

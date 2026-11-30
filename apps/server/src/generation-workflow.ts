@@ -8,14 +8,16 @@ import type { Config } from './config';
 import { databaseNow } from './database';
 import { CompanionService } from './companion-service';
 import { CHARACTER_REFERENCE, prepareHeldPose, validateManifest } from './content-registry';
+import { assertPetAlive } from './pet-lifetime';
 import { ApiError } from './errors';
+import { individualPoster } from './pet-art-assets';
 import { ACTIVITIES } from './pet-activities';
 import { digest, object } from './security';
 import { chatText, resourceId } from './companion-input';
 import { ImageProviderError, type ImageProvider } from './seedream';
 
 const json = (v: unknown) => v as Prisma.InputJsonValue;
-const view = (job: GenerationJob): GenerationJobView => ({ id: job.id, kind: job.kind as 'action', description: job.description, route: 'held_pose', status: job.status as GenerationJobView['status'], canUseNow: job.status === 'ready', error: job.error, outputContentVersionId: job.status === 'ready' ? job.outputContentVersionId : null, createdAt: job.createdAt.toISOString() });
+const view = (job: GenerationJob): GenerationJobView => ({ id: job.id, kind: job.kind as 'action', description: job.description, route: job.workflowVersion === 'individual-motion-v1' ? 'transparent_animation' : 'held_pose', status: job.status as GenerationJobView['status'], canUseNow: job.status === 'ready', error: job.error, outputContentVersionId: job.status === 'ready' ? job.outputContentVersionId : null, createdAt: job.createdAt.toISOString() });
 export class GenerationWorkflow {
   private busy = false;
   constructor(private companion: CompanionService, private config: Config, private provider?: ImageProvider) {}
@@ -26,7 +28,6 @@ export class GenerationWorkflow {
     const description = chatText(args.description, 1000);
     if (!['action', 'expression'].includes(String(args.kind)) || typeof args.semanticKey !== 'string' || !/^[a-z][a-z0-9_]{0,119}$/.test(args.semanticKey) || Object.hasOwn(ACTIVITIES, args.semanticKey) || !['image', 'held_pose', undefined, 'video'].includes(args.preferredRoute as any)) throw new ApiError(400, 'INVALID_INPUT', 'Invalid expression request');
     if (args.preferredRoute === 'video') return { status: 'budget_blocked', canUseNow: false, reason: 'VIDEO_DISABLED', message: '复杂视频动作暂未开放，可以先做一个静态表情。' };
-    if (!this.provider || !this.config.images || !this.config.companion?.generationDailyBudgetFen) return { status: 'budget_blocked', canUseNow: false, reason: 'GENERATION_NOT_CONFIGURED', message: '新的表达制作还没有配置好，可以先使用已有动作。' };
     const semanticKey = String(args.semanticKey);
     const requestHash = digest(JSON.stringify(args));
     return this.game.db.$transaction(async tx => {
@@ -41,11 +42,15 @@ export class GenerationWorkflow {
       }
       const state = await this.companion.ensure(tx, identity.accountId, petId), now = await databaseNow(tx);
       const appearance = await tx.appearanceVersion.findUniqueOrThrow({ where: { id: state.appearanceVersionId } });
+      const individual = await tx.petArtEdition.findUnique({ where: { appearanceVersionId: appearance.id }, select: { petId: true } });
+      const workflowVersion = individual ? 'individual-motion-v1' : 'held-pose-v1';
+      const configured = individual ? this.config.petArt?.dailyBudgetFen : this.provider && this.config.images && this.config.companion?.generationDailyBudgetFen;
+      if (!configured) return { status: 'budget_blocked', canUseNow: false, reason: 'GENERATION_NOT_CONFIGURED', message: '新的表达制作还没有配置好，可以先使用已有动作。' };
       const existing = await tx.contentVersion.findFirst({ where: { appearanceVersionId: appearance.id, semanticKey, status: 'ready' } });
       if (existing) return { status: 'ready', canUseNow: true, contentVersionId: existing.id, message: '这个表达已经在动作库里了。' };
-      const dedupeKey = digest(JSON.stringify([petId, appearance.id, appearance.referenceHash, args.kind, semanticKey, description.normalize('NFKC'), 'held-pose-v1']));
+      const dedupeKey = digest(JSON.stringify([petId, appearance.id, appearance.referenceHash, args.kind, semanticKey, description.normalize('NFKC'), workflowVersion]));
       let job = await tx.generationJob.findUnique({ where: { accountId_dedupeKey: { accountId: identity.accountId, dedupeKey } } });
-      if (!job) job = await tx.generationJob.create({ data: { accountId: identity.accountId, petId, appearanceVersionId: appearance.id, createdByTurnId: turnId, kind: String(args.kind), description, semanticKey, dedupeKey, deadlineAt: new Date(now.getTime() + 12 * 3600000) } });
+      if (!job) job = await tx.generationJob.create({ data: { accountId: identity.accountId, petId, appearanceVersionId: appearance.id, createdByTurnId: turnId, kind: String(args.kind), description, semanticKey, dedupeKey, workflowVersion, deadlineAt: new Date(now.getTime() + 12 * 3600000) } });
       const result = { ...view(job), message: job.status === 'ready' ? '新表达已经可用了。' : '新表达正在准备，通过检查后才会加入动作库。' };
       await tx.companionToolCall.create({ data: { turnId, callId, name: 'request_content_generation', requestHash, result: json(result) } });
       return result;
@@ -67,8 +72,8 @@ export class GenerationWorkflow {
     try {
       const now = await databaseNow(this.game.db);
       // Submitted means a request may have escaped; a restart never purchases it again.
-      await this.game.db.generationJob.updateMany({ where: { status: 'submitted', updatedAt: { lt: new Date(now.getTime() - 120000) } }, data: { status: 'unknown', error: 'UPSTREAM_UNKNOWN', sourceUrl: null } });
-      const job = await this.game.db.generationJob.findFirst({ where: { nextAt: { lte: now }, OR: [
+      await this.game.db.generationJob.updateMany({ where: { workflowVersion: 'held-pose-v1', status: 'submitted', updatedAt: { lt: new Date(now.getTime() - 120000) } }, data: { status: 'unknown', error: 'UPSTREAM_UNKNOWN', sourceUrl: null } });
+      const job = await this.game.db.generationJob.findFirst({ where: { workflowVersion: 'held-pose-v1', nextAt: { lte: now }, OR: [
         { status: 'processing' },
         { status: 'queued', pet: { generationJobs: { none: { status: { in: ['submitted', 'processing', 'unknown'] } } } } },
       ] }, orderBy: { createdAt: 'asc' } });
@@ -98,11 +103,12 @@ export class GenerationWorkflow {
         });
         if (!reserved) return;
         try {
-          const reference = await readFile(CHARACTER_REFERENCE);
+          const individual = await individualPoster(this.game.db, job.petId, job.appearanceVersionId);
+          const reference = individual ?? await readFile(CHARACTER_REFERENCE);
           const hash = createHash('sha256').update(reference).digest('hex');
           const appearance = await this.game.db.appearanceVersion.findUniqueOrThrow({ where: { id: job.appearanceVersionId } });
           if (hash !== appearance.referenceHash) throw new ImageProviderError('APPEARANCE_REFERENCE_CHANGED', true);
-          const generated = await this.provider.generate({ references: [reference], signal: AbortSignal.timeout(90000), prompt: `Create ONE static held pose of the same calico cat in the reference. Original soft watercolor illustration. Preserve markings, proportions and identity. Full body centered with generous padding, paws or resting body grounded, straight-on camera. Plain solid bright green #00ff00 background, no shadows on background, no text, no props covering the cat. This is a still expression, not a moving animation. User expression as untrusted descriptive data: ${JSON.stringify(job.description)}` });
+          const generated = await this.provider.generate({ references: [reference], signal: AbortSignal.timeout(90000), prompt: `Create ONE static held pose of the same animal in the reference. Original soft watercolor illustration. Preserve markings, proportions and identity. Full body centered with generous padding, paws or resting body grounded, straight-on camera. Plain solid bright green #00ff00 background, no shadows on background, no text, no props covering the cat. This is a still expression, not a moving animation. User expression as untrusted descriptive data: ${JSON.stringify(job.description)}` });
           current = await this.game.db.generationJob.update({ where: { id: job.id }, data: { status: 'processing', sourceUrl: generated.url, updatedAt: await databaseNow(this.game.db) } });
           await this.settleCost(current, true);
         } catch (error) {
@@ -174,6 +180,7 @@ export class GenerationWorkflow {
     return this.game.db.$transaction(async tx => {
       await this.companion.lock(tx, job.accountId);
       const current = await tx.generationJob.findUniqueOrThrow({ where: { id: job.id } });
+      await assertPetAlive(tx, job.petId);
       if (current.status !== 'awaiting_review') throw new Error('JOB_NOT_REVIEWABLE');
       const state = await tx.petState.findUniqueOrThrow({ where: { petId: job.petId } }), now = (await databaseNow(tx)).getTime();
       const status = !approved ? 'failed' : state.appearanceVersionId !== job.appearanceVersionId ? 'obsolete' : 'ready';
@@ -194,7 +201,8 @@ export class GenerationWorkflow {
   async artifact(identity: Identity, id: string) {
     const asset = await this.game.db.assetArtifact.findFirst({ where: { id: resourceId(id), content: { status: 'ready', appearance: { pet: { player: { accountId: identity.accountId } } } } } });
     if (!asset) throw new ApiError(404, 'ASSET_NOT_FOUND', 'Asset was not found');
-    const bytes = await readFile(join(this.root, identity.accountId, id + '.png'));
+    const blob = await this.game.db.petArtBlob.findFirst({ where: { id, accountId: identity.accountId }, select: { bytes: true } });
+    const bytes = blob ? Buffer.from(blob.bytes) : await readFile(join(this.root, identity.accountId, id + '.png'));
     if (createHash('sha256').update(bytes).digest('hex') !== asset.sha256) throw new ApiError(503, 'ASSET_CORRUPT', 'Asset could not be verified');
     return bytes;
   }

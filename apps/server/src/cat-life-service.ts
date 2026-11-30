@@ -3,9 +3,11 @@ import { Prisma } from '@prisma/client';
 import type { CatLifeRequest, CatLifeView, PetInvitation, PetCareRequest, PetCareResult, PetProfileRequest, PetProfileView } from '@wanpet/contracts' with { 'resolution-mode': 'import' };
 import { advanceCat, applyCare, catOptions, catView, chooseCat, initialCat, interruptCatIntent, migrateCat, type CatState } from './cat-life';
 import { databaseNow, type Transaction } from './database';
+import { assertPetAlive } from './pet-lifetime';
 import { ApiError } from './errors';
 import { JevDecisions, type PetDecisionContext } from './jev';
 import { GameService, type Identity } from './service';
+import { recordTemperament } from './pet-temperament';
 import { defaultPetProfile, profileContext } from './pet-profile';
 
 @Injectable()
@@ -39,10 +41,12 @@ export class CatLifeService {
   async updateProfile(identity: Identity, key: string, input: PetProfileRequest) {
     return this.game.mutate<PetProfileView>(identity, key, 'pet.profile', input, async tx => {
       const current = await this.load(tx, identity);
+      await assertPetAlive(tx, current.pet.id);
       if (await tx.petState.findUnique({ where: { petId: current.pet.id } })) throw new ApiError(409, 'PROFILE_VIA_CHAT', 'Change names and facts through chat');
       if (input.expectedRevision !== current.profile.revision) throw new ApiError(409, 'REVISION_CONFLICT', 'Refresh the pet profile');
       const data = { revision: current.profile.revision + 1, description: input.description, voice: input.voice, temperament: input.temperament, updatedAt: new Date(current.now) };
       await tx.petProfile.upsert({ where: { petId: current.pet.id }, create: { petId: current.pet.id, ...data }, update: data });
+      await recordTemperament(tx, current.pet.id, data.updatedAt, data.temperament);
       await tx.pet.update({ where: { id: current.pet.id }, data: { nickname: input.nickname } });
       await tx.player.update({ where: { id: current.pet.playerId }, data: { revision: { increment: 1 } } });
       // Existing replies used the old profile. Guard rejects their late text/tool writes.
@@ -57,6 +61,7 @@ export class CatLifeService {
   async care(identity: Identity, key: string, input: PetCareRequest) {
     return this.game.mutate<PetCareResult>(identity, key, 'pet.care', input, async tx => {
       const current = await this.load(tx, identity);
+      await assertPetAlive(tx, current.pet.id);
       if (await tx.petState.findUnique({ where: { petId: current.pet.id } })) throw new ApiError(409, 'CLIENT_PROTOCOL_RETIRED', 'Use the companion care endpoint');
       if (current.revision !== input.expectedRevision) throw new ApiError(409, 'REVISION_CONFLICT', 'Refresh pet care state');
       const next = applyCare(current.state, input);
@@ -87,6 +92,7 @@ export class CatLifeService {
     const replay = await this.game.db.idempotencyRecord.findUnique({ where: { accountId_operation_key: { accountId: identity.accountId, operation: 'pet.life', key } } });
     let selection: string | undefined;
     if (!replay && preview.home && input.expectedRevision === preview.revision) {
+      await assertPetAlive(this.game.db, preview.pet.id);
       const next = advanceCat(preview.state, input, preview.now, preview.atHomeSince);
       const options = catOptions(next, input, preview.now);
       // The network call holds no database/account lock. A newer save wins below.
@@ -94,8 +100,11 @@ export class CatLifeService {
     }
     return this.game.mutate<CatLifeView>(identity, key, 'pet.life', input, async tx => {
       await hooks?.guard(tx);
+      await assertPetAlive(tx, preview.pet.id);
       if (await tx.petState.findUnique({ where: { petId: preview.pet.id } })) throw new ApiError(409, 'CLIENT_PROTOCOL_RETIRED', 'Use the server-driven companion protocol');
       const current = await this.load(tx, identity);
+      if (current.pet.id !== preview.pet.id) throw new ApiError(409, 'PET_NOT_ACTIVE', 'The active companion changed');
+      await assertPetAlive(tx, current.pet.id);
       const room = await tx.chatRoom.findUnique({ where: { petId: current.pet.id } });
       if (room) await tx.$queryRaw`SELECT "petId" FROM "ChatRoom" WHERE "petId"=${current.pet.id}::uuid FOR UPDATE`;
       const epoch = (await tx.chatRoom.findUnique({ where: { petId: current.pet.id } }))?.epoch ?? 0;

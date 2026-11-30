@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { speechAudio } from '../src/speech-service';
-import { explicitlyRemember, mayRemember } from '../src/memory-policy';
+import { explicitlyRemember, mayRemember, statedInVisualChat } from '../src/memory-policy';
 import { chatText, resourceId } from '../src/chat-service';
 import { loadConfig } from '../src/config';
 import { initialCat, advanceCat, catOptions, catLifeRequest } from '../src/cat-life';
@@ -81,6 +81,18 @@ test('memory eligibility excludes secrets and requires explicit consent for sens
   assert.equal(explicitlyRemember('不要记住我的住址'), false);
   assert.equal(mayRemember('不要记住我喜欢甜瓜'), false);
   assert.equal(mayRemember('请记住我的密码 abc', true), false);
+});
+test('image-context memory uses the owner’s whole statement, retaining attribution, questions and negation', () => {
+  const supports = (message: string, fact: string) => statedInVisualChat(message, fact, 'user.interest');
+  assert.ok(supports('看看这张照片。我自己喜欢观鸟，请记住这个爱好。', '主人喜欢观鸟。'));
+  assert.ok(supports('请记住，我不喜欢足球。', '主人不喜欢足球。'));
+  assert.equal(supports('我不喜欢足球。', '主人喜欢足球。'), false);
+  assert.equal(supports('我喜欢足球吗？', '主人喜欢足球。'), false);
+  assert.equal(supports('如果我喜欢足球。', '主人喜欢足球。'), false);
+  assert.equal(supports('小明说：“我喜欢足球。”', '主人喜欢足球。'), false);
+  assert.equal(supports('Rowan:\n我喜欢足球。', '主人喜欢足球。'), false);
+  assert.equal(supports('我喜欢足球。', '主人喜欢足球和参观博物馆。'), false);
+  assert.ok(statedInVisualChat('请叫我小叶。', '小叶', 'user.preferred_address'));
 });
 test('chat accepts bounded text and only explicitly configured models', () => {
   assert.equal(chatText('  你好  '), '你好');

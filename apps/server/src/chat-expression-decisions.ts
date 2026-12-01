@@ -95,10 +95,10 @@ export class ChatExpressionDecisions {
     const [earlier, media] = await Promise.all([
       this.db.chatTurn.findMany({ where: { petId: job.petId, origin: 'user', epoch: job.epoch, memoryEpoch: turn.memoryEpoch, memorySuppressed: false, hidden: false, status: 'completed',
         OR: [{ createdAt: { lt: turn.createdAt } }, { createdAt: turn.createdAt, id: { lt: turn.id } }] }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 9 }),
-      this.db.mediaAsset.findMany({ where: { id: { in: earlierFaces.flatMap(r => r.frameIds) }, accountId: job.accountId, kind: 'chat', turnId: null, deletedAt: null }, select: { id: true } }),
+      this.db.mediaAsset.findMany({ where: { id: { in: earlierFaces.flatMap(r => (r.frameIds as string[])) }, accountId: job.accountId, kind: 'chat', turnId: null, deletedAt: null }, select: { id: true } }),
     ]);
     const availableIds = new Set(media.map(m => m.id));
-    const custom = new Map<string, (typeof earlierFaces)[number]>(earlierFaces.filter(r => new Set(r.frameIds).size === 4 && r.frameIds.length === 4 && r.frameIds.every(id => availableIds.has(id)))
+    const custom = new Map<string, (typeof earlierFaces)[number]>(earlierFaces.filter(r => new Set((r.frameIds as string[])).size === 4 && (r.frameIds as string[]).length === 4 && (r.frameIds as string[]).every(id => availableIds.has(id)))
       .map((face, index) => [`custom_${index + 1}`, face] as const));
     const candidates: Record<string, string> = { ...CHAT_EXPRESSION_BUILTINS, ...Object.fromEntries([...custom].map(([id, face]) => [id, face.label])) };
     const history = [...earlier.reverse().map(t => ({ user: t.userText, assistant: t.reply })), { user: turn.userText, assistant: '' }];
@@ -133,7 +133,7 @@ export class ChatExpressionDecisions {
         }
         if (selected) {
           const asset = await tx.chatExpression.findFirst({ where: { id: selected.id, accountId: job.accountId, petId: job.petId, appearanceVersionId: job.appearanceVersionId, deletedAt: null, status: 'ready' } });
-          const frames = asset && asset.frameIds.length === 4 ? await tx.mediaAsset.count({ where: { id: { in: asset.frameIds }, accountId: job.accountId, kind: 'chat', turnId: null, deletedAt: null } }) : 0;
+          const frames = asset && (asset.frameIds as string[]).length === 4 ? await tx.mediaAsset.count({ where: { id: { in: (asset.frameIds as string[]) }, accountId: job.accountId, kind: 'chat', turnId: null, deletedAt: null } }) : 0;
           if (frames !== 4) {
             await tx.chatExpressionDecision.updateMany({ where: claim, data: { status: 'failed', error: 'EXPRESSION_UNAVAILABLE' } });
             return;

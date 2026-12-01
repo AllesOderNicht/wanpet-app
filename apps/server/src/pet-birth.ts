@@ -37,7 +37,7 @@ export class PetBirthService {
   private readonly store: ImageStore;
   private readonly agent?: PetArtAgent;
   constructor(readonly game: GameService, private readonly companion: CompanionService, private readonly config: Config, provider?: PetArtProvider, private readonly clock = databaseNow) {
-    this.store = new ImageStore(config.mediaRoot ?? '.data/pet-images');
+    this.store = new ImageStore(config.mediaRoot ?? '.data/pet-images',config.cos);
     provider ??= config.teamoArt && teamoPetArt(config.teamoArt.baseUrl, config.teamoArt.apiKey);
     this.agent = provider ? new PetArtAgent(provider) : undefined;
   }
@@ -68,12 +68,12 @@ export class PetBirthService {
       const existing = await this.readState(tx, identity.accountId);
       if (existing.status !== 'empty') return { status: 200, body: existing };
       if (!isLifetimeCohort(identity.accountId, this.config.lifetimeRollout?.birthPercent ?? 100)) throw new ApiError(503, 'BIRTH_ROLLOUT_PAUSED', 'New pet births are paused');
-      const refs: Uint8Array<ArrayBuffer>[] = [];
+      const refs: string[] = [];
       for (const id of imageIds) {
         const media = await tx.mediaAsset.findFirst({ where: { id, accountId: identity.accountId, kind: 'upload', turnId: null, deletedAt: null } });
         if (!media) throw new ApiError(404, 'IMAGE_NOT_FOUND', 'Birth reference is unavailable');
         // Durable, privately-owned copies outlive the unbound chat-upload cleanup.
-        refs.push(Uint8Array.from(await this.store.read(id)));
+        refs.push(await this.store.objects.content(identity.accountId, await this.store.read(id,false,identity.accountId)));
       }
       const created = await tx.petArtJob.create({ data: { accountId: identity.accountId, petId: randomUUID(), month: 1, timezone, description: text, references: refs }, select: selectStatus });
       return { status: 202, body: state(created) };
@@ -120,15 +120,15 @@ export class PetBirthService {
       if (version) {
         const manifest = version.manifest as unknown as ContentManifest;
         const id = format === 'motion' ? version.id : manifest.artifacts[0]?.id;
-        const image = id && await this.game.db.petArtBlob.findFirst({ where: { accountId: identity.accountId, id }, select: { bytes: true } });
-        if (image) return Buffer.from(image.bytes);
+        const image = id && await this.game.db.petArtBlob.findFirst({ where: { accountId: identity.accountId, id }, select: { objectKey: true } });
+        if (image) return this.store.objects.get(identity.accountId,image.objectKey);
       }
       throw new ApiError(404, 'ART_NOT_FOUND', 'Motion asset was not found');
     }
     const edition = await this.game.db.petArtEdition.findFirst({ where: { petId, appearanceVersionId, accountId: identity.accountId } });
     if (!edition || !['gif', 'poster'].includes(format)) throw new ApiError(404, 'ART_NOT_FOUND', 'Pet art was not found');
     const blob = await this.game.db.petArtBlob.findFirstOrThrow({ where: { accountId: identity.accountId, id: format === 'gif' ? edition.gifId : edition.posterId } });
-    return Buffer.from(blob.bytes);
+    return this.store.objects.get(identity.accountId,blob.objectKey);
   }
 
   /** Record a supplier bill for one purchase. Unknown deliveries require a stopped job. */
@@ -140,7 +140,7 @@ export class PetBirthService {
       const { accountId } = await tx.petArtJob.findUniqueOrThrow({ where: { id: jobId }, select: { accountId: true } });
       // Dispatch takes the same two locks in this order before checking the daily total.
       await this.companion.lock(tx, accountId);
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(924804)`;
+      await tx.$queryRaw`SELECT name FROM TransactionLock WHERE name='pet-art' FOR UPDATE`;
       const call = await tx.petArtCall.findUniqueOrThrow({ where: { id } });
       if (call.actualFen !== null && call.reconciledAt) {
         if (call.actualFen !== confirmedCostFen) throw new Error('ART_RECONCILIATION_CONFLICT');
@@ -178,12 +178,12 @@ export class PetBirthService {
   }
 
   private async inputs(job: PetArtJob) {
-    if (job.month === 1) return { references: job.references.map(b => Buffer.from(b)), cues: {} };
+    if (job.month === 1) return { references: await Promise.all((job.references as string[]).map(key => this.store.objects.get(job.accountId,key))), cues: {} };
     const db = this.game.db;
     const previous = await db.petArtEdition.findFirst({ where: { petId: job.petId, month: job.month - 1 } });
     const birth = await db.petArtEdition.findUnique({ where: { petId_month: { petId: job.petId, month: 1 } } });
     const reference = async (id?: string) => {
-      if (id) return Buffer.from((await db.petArtBlob.findFirstOrThrow({ where: { id, accountId: job.accountId } })).bytes);
+      if (id) return this.store.objects.get(job.accountId,(await db.petArtBlob.findFirstOrThrow({ where: { id, accountId: job.accountId } })).objectKey);
       const pet = await db.pet.findUniqueOrThrow({ where: { id: job.petId }, select: { speciesId: true } });
       if (pet.speciesId !== 'test_species') throw new ArtFailure('ART_REFERENCE_UNAVAILABLE');
       return readFile(CHARACTER_REFERENCE);
@@ -217,10 +217,10 @@ export class PetBirthService {
   }
 
   private async reserve(tx: Transaction, id: string, jobId: string, step: string, day: string) {
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(924804)`;
+    await tx.$queryRaw`SELECT name FROM TransactionLock WHERE name='pet-art' FOR UPDATE`;
     const [total] = await tx.$queryRaw<Array<{ used: bigint }>>`
-      SELECT COALESCE(SUM(COALESCE("actualFen", CASE WHEN "status" = 'rejected' THEN 0 ELSE "reservedFen" END)), 0)::bigint AS used
-      FROM "PetArtCall" WHERE "day" = ${day}`;
+      SELECT COALESCE(SUM(COALESCE(\`actualFen\`, CASE WHEN \`status\` = 'rejected' THEN 0 ELSE \`reservedFen\` END)), 0) AS used
+      FROM \`PetArtCall\` WHERE \`day\` = ${day}`;
     const costs = this.config.petArt;
     if (!costs || BigInt(costs.dailyBudgetFen - costs.unitReserveFen) < total!.used) throw new ArtFailure('ART_DAILY_LIMIT');
     await tx.petArtCall.create({ data: { id, jobId, step, day, status: 'submitted', reservedFen: costs.unitReserveFen } });
@@ -246,7 +246,7 @@ export class PetBirthService {
     }
     // Store the returned source and success in the same transaction before local image processing.
     await db.$transaction(async tx => {
-      const current = await tx.petArtJob.updateMany({ where: { id: job.id, status: 'generating', lease: job.lease }, data: { [step]: Uint8Array.from(bytes), notBefore: new Date((await this.clock(tx)).getTime() + leaseMs) } });
+      const current = await tx.petArtJob.updateMany({ where: { id: job.id, status: 'generating', lease: job.lease }, data: { [step]: await this.store.objects.content(job.accountId, bytes), notBefore: new Date((await this.clock(tx)).getTime() + leaseMs) } });
       if (current.count !== 1) throw new ArtFailure('ART_OBSOLETE');
       await tx.petArtCall.update({ where: { id }, data: { status: 'returned', finishedAt: await this.clock(tx) } });
     });
@@ -277,10 +277,10 @@ export class PetBirthService {
         if (!await this.eligibleMonth(db, job, now)) throw new ArtFailure('ART_OBSOLETE');
         if (!this.agent) throw new ArtFailure('ART_NOT_CONFIGURED');
         const { references, cues } = await this.inputs(job);
-        const base = job.baseImage ? Buffer.from(job.baseImage) : await this.purchase(job, 'baseImage', id => this.agent!.base(id, job.month, job.description, cues, references));
+        const base = job.baseImage ? await this.store.objects.get(job.accountId,job.baseImage) : await this.purchase(job, 'baseImage', id => this.agent!.base(id, job.month, job.description, cues, references));
         let poster: Buffer;
         try { poster = await petPoster(base); } catch { throw new ArtFailure('ART_INVALID_BASE'); }
-        const sheet = job.actionSheet ? Buffer.from(job.actionSheet) : await this.purchase(job, 'actionSheet', id => this.agent!.animation(id, poster));
+        const sheet = job.actionSheet ? await this.store.objects.get(job.accountId,job.actionSheet) : await this.purchase(job, 'actionSheet', id => this.agent!.animation(id, poster));
         let animation: Awaited<ReturnType<typeof petMotion>>;
         try { animation = await petMotion(sheet); } catch { throw new ArtFailure('ART_INVALID_FRAMES'); }
         await this.publish(job, poster, animation);
@@ -324,7 +324,7 @@ export class PetBirthService {
       if (!claimed) return;
       let source: Buffer;
       if (job.status === 'queued') {
-        const reference = await individualPoster(db, job.petId, job.appearanceVersionId);
+        const reference = await individualPoster(db, job.petId, job.appearanceVersionId,this.store.objects);
         if (!reference) throw new ArtFailure('ART_OBSOLETE');
         try { source = await this.agent.expression(job.id, job.description, reference); }
         catch (err) {
@@ -335,11 +335,11 @@ export class PetBirthService {
         await db.$transaction(async tx => {
           const held = await tx.generationJob.updateMany({ where: { id: job.id, status: 'submitted' }, data: { status: 'processing' } });
           if (!held.count) throw new ArtFailure('ART_OBSOLETE');
-          await tx.petArtBlob.create({ data: { id: job.id, accountId: job.accountId, bytes: Uint8Array.from(source) } });
+          await tx.petArtBlob.create({ data: { id: job.id, accountId: job.accountId, objectKey: await this.store.objects.content(job.accountId, source) } });
           await tx.petArtCall.update({ where: { id: job.id }, data: { status: 'returned', finishedAt: await this.clock(tx) } });
         });
       } else {
-        source = Buffer.from((await db.petArtBlob.findUniqueOrThrow({ where: { id: job.id } })).bytes);
+        source = await this.store.objects.get(job.accountId,(await db.petArtBlob.findUniqueOrThrow({ where: { id: job.id } })).objectKey);
       }
       let motion: Awaited<ReturnType<typeof petMotion>>;
       try { motion = await petMotion(source, true); } catch { throw new ArtFailure('ART_INVALID_FRAMES'); }
@@ -350,7 +350,7 @@ export class PetBirthService {
         const locked = await tx.generationJob.updateMany({ where: { id: job.id, status: 'processing', outputContentVersionId: null }, data: { status: 'ready' } });
         if (!locked.count) return;
         const id = await this.saveMotion(tx, job, job.appearanceVersionId, job.semanticKey, motion.idle, true, job.description.slice(0, 60), job.kind as 'action' | 'expression');
-        await tx.petArtBlob.create({ data: { id, accountId: job.accountId, bytes: Uint8Array.from(motion.gif) } });
+        await tx.petArtBlob.create({ data: { id, accountId: job.accountId, objectKey: await this.store.objects.content(job.accountId, motion.gif) } });
         await tx.petArtBlob.delete({ where: { id: job.id } });
         await tx.generationJob.update({ where: { id: job.id }, data: { outputContentVersionId: id, sourceHash: sha(source), error: null } });
         await tx.petState.update({ where: { petId: job.petId }, data: { capabilityVersion: { increment: 1 } } });
@@ -381,8 +381,8 @@ export class PetBirthService {
         : await tx.appearanceVersion.create({ data: { petId: job.petId, version: job.month, referenceHash: sha(poster), status: activate ? 'active' : 'historical' } });
       const posterId = randomUUID(), gifId = randomUUID();
       await tx.petArtBlob.createMany({ data: [
-        { id: posterId, accountId: job.accountId, bytes: Uint8Array.from(poster) },
-        { id: gifId, accountId: job.accountId, bytes: Uint8Array.from(animation.gif) },
+        { id: posterId, accountId: job.accountId, objectKey: await this.store.objects.content(job.accountId, poster) },
+        { id: gifId, accountId: job.accountId, objectKey: await this.store.objects.content(job.accountId, animation.gif) },
       ] });
       const baseContentId = await this.saveMotion(tx, job, appearance.id, 'rest', animation.idle, activate);
       await this.saveMotion(tx, job, appearance.id, 'eat', animation.eat, activate);
@@ -413,7 +413,7 @@ export class PetBirthService {
     validateManifest(manifest);
     if (enable) await tx.petCapability.updateMany({ where: { petId: job.petId, appearanceVersionId, content: { semanticKey } }, data: { enabled: false } });
     await tx.contentVersion.create({ data: { id: contentVersionId, appearanceVersionId, semanticKey, kind, label: manifest.label, manifest: json(manifest), ...(enable ? { capabilities: { create: { petId: job.petId, appearanceVersionId } } } : {}), artifacts: { create: artifacts } } });
-    await tx.petArtBlob.createMany({ data: frames.map((frame, i) => ({ id: artifacts[i]!.id, accountId: job.accountId, bytes: Uint8Array.from(frame) })) });
+    await tx.petArtBlob.createMany({ data: await Promise.all(frames.map(async (frame, i) => ({ id: artifacts[i]!.id, accountId: job.accountId, objectKey: await this.store.objects.content(job.accountId, frame) }))) });
     return contentVersionId;
   }
 }

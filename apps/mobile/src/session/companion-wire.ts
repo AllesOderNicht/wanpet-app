@@ -56,7 +56,7 @@ export function companion(v: unknown): v is CompanionSnapshot {
 }
 export function generationJobs(v: unknown): v is { items: GenerationJobView[] } {
   return record(v) && Array.isArray(v.items) && v.items.length <= 30 && v.items.every(j => record(j) && id(j.id)
-    && member(j.kind, ['action', 'expression']) && text(j.description, 1000) && j.route === 'held_pose'
+    && member(j.kind, ['action', 'expression']) && text(j.description, 1000) && member(j.route, ['held_pose', 'transparent_animation'])
     && member(j.status, ['queued', 'submitted', 'processing', 'awaiting_review', 'ready', 'failed', 'unknown', 'budget_blocked', 'obsolete', 'cancelled'])
     && typeof j.canUseNow === 'boolean' && j.canUseNow === (j.status === 'ready')
     && (j.error === null || text(j.error, 160)) && (j.outputContentVersionId === null || id(j.outputContentVersionId)) && iso(j.createdAt));

@@ -12,6 +12,7 @@ export interface PlatformBridge extends Journal {
   removeCredential(key: string): Promise<void>;
   request(url: string, method: string, headers: Record<string,string>, body: string | null): Promise<{status: number; body: string}>;
   startChatStream?(connectionId:string,turnId:string,token:string,after:number):Promise<void>;
+  startLifeEventStream?(connectionId:string,petId:string,token:string):Promise<void>;
   stopChatStream?(connectionId:string):Promise<void>;
   onChatStream?(listener:(event:NativeChatStreamEvent)=>void):()=>void;
   recordChatTiming?(metadata:Record<string,unknown>):Promise<void>;
@@ -28,6 +29,7 @@ export function createSession(bridge: PlatformBridge, development: boolean) {
   return new Session({baseURL:bridge.apiBaseURL,development,journal:bridge,credentials:{read:key=>bridge.readCredential(key),write:(key,value)=>bridge.writeCredential(key,value),remove:key=>bridge.removeCredential(key)},now:()=>bridge.nowMilliseconds(),key:()=>{
     const key=bridge.newKey();if(!/^[a-f0-9]{48}$/.test(key))throw new Error('STORAGE');return key;
   },chatStream:bridge.startChatStream&&bridge.stopChatStream&&bridge.onChatStream?{start:(...args)=>bridge.startChatStream!(...args),stop:id=>bridge.stopChatStream!(id),subscribe:listener=>bridge.onChatStream!(listener)}:undefined,
+  lifeEventStream:bridge.startLifeEventStream&&bridge.stopChatStream&&bridge.onChatStream?{start:(...args)=>bridge.startLifeEventStream!(...args),stop:id=>bridge.stopChatStream!(id),subscribe:listener=>bridge.onChatStream!(listener)}:undefined,
   chatDiagnostic:bridge.recordChatTiming?value=>{void bridge.recordChatTiming!({...value}).catch(()=>{});}:undefined,
   cacheAsset:bridge.cacheAsset?(...args)=>bridge.cacheAsset!(...args):undefined,saveImage:bridge.saveImage?(...args)=>bridge.saveImage!(...args):undefined,fetch:async(input,init)=>{
     const headers:Record<string,string>={};new Headers(init?.headers).forEach((value,key)=>{headers[key]=value;});
@@ -54,6 +56,7 @@ export function nativePlatform():PlatformBridge {
     readCredential:key=>platform.readCredential(key),writeCredential:(key,value)=>platform.writeCredential(key,value),removeCredential:key=>platform.removeCredential(key),
     request:(...args)=>platform.request(...args),cacheAsset:(...args)=>platform.cacheAsset(...args),
     startChatStream:streaming?async(...args)=>{try{await platform.startChatStream(...args);}catch(e){throw new Error((e as {code?:string}).code??'NETWORK');}}:undefined,
+    startLifeEventStream:streaming&&typeof platform.startLifeEventStream==='function'?(...args)=>platform.startLifeEventStream(...args):undefined,
     stopChatStream:streaming?async id=>{await platform.stopChatStream(id);}:undefined,
     onChatStream:streaming?listener=>{streamEvents??=new NativeEventEmitter(platform);const subscription=streamEvents.addListener('WanpetChatStream',listener);return()=>subscription.remove();}:undefined,
     recordChatTiming:typeof platform.recordChatTiming==='function'?async metadata=>{try{await platform.recordChatTiming(metadata);}catch(e){throw new Error((e as {code?:string}).code??'CHAT_TIMING_STORAGE');}}:undefined,

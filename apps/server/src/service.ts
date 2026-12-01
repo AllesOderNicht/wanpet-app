@@ -34,7 +34,7 @@ export class GameService {
     }
   }
   async lock(tx: Transaction, accountId: string) {
-    await tx.$queryRaw`SELECT id FROM "Account" WHERE id = ${accountId}::uuid FOR UPDATE`;
+    await tx.$queryRaw`SELECT id FROM \`Account\` WHERE id = ${accountId} FOR UPDATE`;
   }
   private async session(tx: Transaction, account: { id: string; email: string | null; username: string }): Promise<AuthResponse> {
     if (!account.email) throw invalidCredentials();
@@ -224,7 +224,7 @@ export class GameService {
   async ready() {
     try {
       await this.db.$queryRaw`SELECT 1`;
-      const rows = await this.db.$queryRaw<Array<{ migration_name: string; finished_at: Date | null; rolled_back_at: Date | null }>>`SELECT migration_name, finished_at, rolled_back_at FROM "_prisma_migrations"`;
+      const rows = await this.db.$queryRaw<Array<{ migration_name: string; finished_at: Date | null; rolled_back_at: Date | null }>>`SELECT migration_name, finished_at, rolled_back_at FROM \`_prisma_migrations\``;
       if (!MIGRATIONS.every(name => rows.some(r => r.migration_name === name && r.finished_at && !r.rolled_back_at)) || rows.some(r => !r.finished_at && !r.rolled_back_at)) throw new Error('Migrations pending');
       return { status: 'ready' };
     } catch { throw new ApiError(503, 'NOT_READY', 'Database or migrations are unavailable'); }

@@ -69,7 +69,7 @@ test('dock chat opens full screen and returns to its source without recreating t
   expect(tree.root.findByType('GameSurface' as any)).toBe(original);expect(original.props.surface).toBe('interior');
  }
 });
-test('unauthenticated state renders login and never starts game host',async()=>{const tree=await render({...state,account:null,snapshot:null});expect(JSON.stringify(tree.toJSON())).toContain('登录并回家');expect(tree.root.findAllByType('GameSurface' as any)).toHaveLength(0);});
+test('unauthenticated state renders login and never starts game host',async()=>{const tree=await render({...state,account:null,snapshot:null});expect(JSON.stringify(tree.toJSON())).toContain('登录丸宠');expect(tree.root.findAllByType('GameSurface' as any)).toHaveLength(0);});
 test('corrupt pending journal has no retry write action',async()=>{const tree=await render({...state,pending:'invalid'});await click(tree,'设置');expect(JSON.stringify(tree.toJSON())).toContain('待确认记录损坏');expect(tree.root.findAll(n=>n.props.accessibilityLabel==='核对并重试')).toHaveLength(0);});
 
 test('settings block overlapping saves and retain confirmed preferences on failure',async()=>{
@@ -282,7 +282,7 @@ test('restoring, reading the save and mounting the room keep one centered loader
  mockRoomReady=false;
  const tree=await render({...state,account:null,snapshot:null,online:false,restoring:true}),initial=loader(tree);
  expect(initial).toBeDefined();
- expect(JSON.stringify(tree.toJSON())).not.toMatch(/正在找回你的小屋|登录并回家|重新连接/);
+ expect(JSON.stringify(tree.toJSON())).not.toMatch(/正在找回你的小屋|登录丸宠|重新连接/);
  await showState(tree,{...state,snapshot:null});
  expect(loader(tree)).toBe(initial);
  await showState(tree,{...state,snapshot:null,busy:true,pending:{operation:'initialize',key:'key',accountId:'a',path:'/me/initialize',body:{}}});
@@ -299,7 +299,7 @@ test('login, failed restore, unreadable save and offline home are immediately ac
  mockRoomReady=false;
  const tree=await render({...state,account:null,snapshot:null,online:false,restoring:true});
  await showState(tree,{...state,account:null,snapshot:null,online:false});
- expect(loader(tree)).toBeUndefined();expect(JSON.stringify(tree.toJSON())).toContain('登录并回家');
+ expect(loader(tree)).toBeUndefined();expect(JSON.stringify(tree.toJSON())).toContain('登录丸宠');
  await showState(tree,{...state,account:null,snapshot:null,restorePending:true,online:false,error:'NETWORK'});
  expect(loader(tree)).toBeUndefined();await click(tree,'重新连接');
  expect(sessionOf(tree).restore).toHaveBeenCalledTimes(2);
@@ -378,4 +378,18 @@ test('a bridge setup failure uncovers its real error view after layout',async()=
   await act(async()=>tree.root.findByType(SafeAreaView).props.onLayout());
   expect(done).toHaveBeenCalledTimes(1);
  }finally{if(tree)await act(async()=>tree.unmount());assets.mockRestore();bridge.mockRestore();done.mockRestore();}
+});
+
+test('a deceased pet opens its memorial and both history routes remain readable without a composer or care controls',async()=>{
+ const tree=await render({...careState,lifetime:{petId,origin:'birth',bornAt:'2025-11-05T00:00:00Z',birthTimezone:'Asia/Shanghai',birthPillars:null,
+  anniversaryAt:'2026-11-05T00:00:00Z',serverNow:'2026-11-06T00:00:00Z',month:12,stage:'elder',diedAt:'2026-11-05T00:00:00Z',
+  deathReason:'old_age',health:85,fullness:78,portions:2,inventoryFood:1,nextTendAt:null,nextForageAt:null,months:[]}});
+ expect(JSON.stringify(tree.toJSON())).toContain('它留下的回忆');
+ expect(dockControls(tree)).toHaveLength(0);
+ await click(tree,'读以前的对话');
+ expect(sessionOf(tree).chatRead).toHaveBeenCalledWith('/me/pet/chat');
+ expect(field(tree,'聊天消息')).toBeUndefined();
+ await click(tree,'返回上一页');await click(tree,'查看长期记忆');
+ expect(JSON.stringify(tree.toJSON())).toContain('它喜欢靠窗的软垫');
+ expect(field(tree,'聊天消息')).toBeUndefined();
 });

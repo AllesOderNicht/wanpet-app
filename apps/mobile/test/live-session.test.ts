@@ -7,7 +7,7 @@ import {join} from 'node:path';
 import {test} from 'node:test';
 import {Session,type Journal} from '../src/session/Session';
 
-// Explicit opt-in: creates one disposable account on a local development backend.
+// Exercise a returning household created through the previous client's public initialization route.
 const base=process.env.MOBILE_TEST_API;
 test('RN session real HTTP trip, durable retry, collection and account lifecycle',{skip:!base,timeout:120000},async()=>{
   assert.match(base!,/^http:\/\/127\.0\.0\.1:\d+\/v1$/);
@@ -31,7 +31,17 @@ test('RN session real HTTP trip, durable retry, collection and account lifecycle
   const password=randomBytes(24).toString('hex'),nextPassword=randomBytes(24).toString('hex');
   let session=make();
   try{
-    assert.equal(await session.authenticate(username+'@example.test',password,true,username),true);
+    const email = username + '@example.test';
+    const registration = await fetch(base + '/auth/register', {method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({email, username, password})});
+    assert.ok(registration.ok);
+    const {accessToken} = await registration.json() as {accessToken:string};
+    const legacyHeaders = {'Content-Type':'application/json', Authorization:'Bearer '+accessToken};
+    const initialized = await fetch(base + '/me/initialize', {method:'POST',
+      headers:{...legacyHeaders,'Idempotency-Key':randomBytes(24).toString('hex')}, body:'{}'});
+    assert.ok(initialized.ok);
+    assert.ok((await fetch(base + '/auth/logout',{method:'POST',headers:legacyHeaders,body:'{}'})).ok);
+    assert.equal(await session.authenticate(email,password),true);
     assert.equal(session.state.error,null);
     const initial=session.state.snapshot!;assert.ok(initial);
     await session.startTrip(['test_food']);

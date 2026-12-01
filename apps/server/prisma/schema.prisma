@@ -2,11 +2,11 @@ generator client {
   provider = "prisma-client-js"
 }
 datasource db {
-  provider = "postgresql"
+  provider = "mysql"
   url = env("DATABASE_URL")
 }
 model Account {
-  id String @id @default(uuid()) @db.Uuid
+  id String @id @default(uuid()) @db.Char(36)
   email String? @unique @db.VarChar(254)
   username String @db.VarChar(32)
   passwordHash String
@@ -24,8 +24,8 @@ model Account {
   generationJobs GenerationJob[]
 }
 model Session {
-  id String @id @default(uuid()) @db.Uuid
-  accountId String @db.Uuid
+  id String @id @default(uuid()) @db.Char(36)
+  accountId String @db.Char(36)
   tokenHash String @unique @db.Char(64)
   expiresAt DateTime?
   createdAt DateTime @default(now())
@@ -34,22 +34,22 @@ model Session {
   @@index([expiresAt])
 }
 model Player {
-  id String @id @default(uuid()) @db.Uuid
-  accountId String @unique @db.Uuid
+  id String @id @default(uuid()) @db.Char(36)
+  accountId String @unique @db.Char(36)
   revision Int @default(1)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
   account Account @relation(fields: [accountId], references: [id], onDelete: Restrict)
   pets Pet[]
-  activePetId String? @db.Uuid
+  activePetId String? @db.Char(36)
   inventory Inventory[]
   grant StarterGrant?
   trips Trip[]
   collection CollectionEntry[]
 }
 model Pet {
-  id String @id @default(uuid()) @db.Uuid
-  playerId String @db.Uuid
+  id String @id @default(uuid()) @db.Char(36)
+  playerId String @db.Char(36)
   speciesId String
   nickname String
   player Player @relation(fields: [playerId], references: [id], onDelete: Restrict)
@@ -71,8 +71,8 @@ model Pet {
 
 model PetTemperamentSnapshot {
   id BigInt @id @default(autoincrement())
-  petId String @db.Uuid
-  effectiveAt DateTime @db.Timestamptz(3)
+  petId String @db.Char(36)
+  effectiveAt DateTime @db.DateTime(3)
   curiosity Float
   sociability Float
   sensitivity Float
@@ -80,21 +80,21 @@ model PetTemperamentSnapshot {
 }
 
 model PetProfile {
-  petId String @id @db.Uuid
+  petId String @id @db.Char(36)
   revision Int @default(1)
   description String @default("") @db.VarChar(500)
   voice String @default("gentle") @db.VarChar(16)
   temperament Json
-  updatedAt DateTime @default(now()) @updatedAt @db.Timestamptz(3)
+  updatedAt DateTime @default(now()) @updatedAt @db.DateTime(3)
   pet Pet @relation(fields: [petId], references: [id], onDelete: Restrict)
 }
 
 model ChatRoom {
-  petId String @id @db.Uuid
+  petId String @id @db.Char(36)
   epoch Int @default(0)
   needsReindex Boolean @default(false)
   utteranceRevision Int @default(0)
-  latestUtteranceId String? @db.Uuid
+  latestUtteranceId String? @db.Char(36)
   latestUtterance ChatTurn? @relation("LatestUtterance", fields: [petId, latestUtteranceId], references: [petId, id], onDelete: Restrict)
   pet Pet @relation(fields: [petId], references: [id], onDelete: Restrict)
   turns ChatTurn[]
@@ -102,17 +102,17 @@ model ChatRoom {
 }
 
 model ChatTurn {
-  id String @id @default(uuid()) @db.Uuid
-  petId String @db.Uuid
-  sessionId String? @db.Uuid
+  id String @id @default(uuid()) @db.Char(36)
+  petId String @db.Char(36)
+  sessionId String? @db.Char(36)
   origin String @default("user")
   utteranceMode String?
-  utteranceRunId String? @unique @db.Uuid
-  handledAt DateTime? @db.Timestamptz(3)
+  utteranceRunId String? @unique @db.Char(36)
+  handledAt DateTime? @db.DateTime(3)
   surface String @default("interior")
   epoch Int
-  userText String
-  reply String @default("")
+  userText String @db.LongText
+  reply String @default(dbgenerated("('')")) @db.LongText
   status String @default("queued")
   error String?
   attempt Int @default(1)
@@ -122,8 +122,8 @@ model ChatTurn {
   memoryRevision Int @default(0)
   memoryEpoch Int @default(0)
   memorySuppressed Boolean @default(false)
-  createdAt DateTime @default(now()) @db.Timestamptz(3)
-  updatedAt DateTime @default(now()) @updatedAt @db.Timestamptz(3)
+  createdAt DateTime @default(now()) @db.DateTime(3)
+  updatedAt DateTime @default(now()) @updatedAt @db.DateTime(3)
   room ChatRoom @relation(fields: [petId], references: [petId], onDelete: Restrict)
   latestInRooms ChatRoom[] @relation("LatestUtterance")
   utteranceJob PetUtteranceJob? @relation(fields: [utteranceRunId], references: [runId], onDelete: Restrict)
@@ -139,7 +139,7 @@ model ChatTurn {
 
 model ChatEvent {
   id Int @id @default(autoincrement())
-  turnId String @db.Uuid
+  turnId String @db.Char(36)
   type String
   data Json
   turn ChatTurn @relation(fields: [turnId], references: [id], onDelete: Cascade)
@@ -147,70 +147,70 @@ model ChatEvent {
 }
 
 model LongMemory {
-  id String @id @default(uuid()) @db.Uuid
-  petId String @db.Uuid
-  text String
-  sourceTurnId String? @db.Uuid
+  id String @id @default(uuid()) @db.Char(36)
+  petId String @db.Char(36)
+  text String @db.LongText
+  sourceTurnId String? @db.Char(36)
   providerId String?
   active Boolean @default(true)
-  updatedAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @default(now()) @db.DateTime(3)
   room ChatRoom @relation(fields: [petId], references: [petId], onDelete: Restrict)
   @@index([petId, active])
 }
 
 model MemoryTask {
-  turnId String @id @db.Uuid
+  turnId String @id @db.Char(36)
   epoch Int
   generation Int @default(0)
   attempts Int @default(0)
-  nextAt DateTime @default(now()) @db.Timestamptz(3)
+  nextAt DateTime @default(now()) @db.DateTime(3)
   turn ChatTurn @relation(fields: [turnId], references: [id], onDelete: Cascade)
 }
 
 model MemoryGarbage {
   scope String @id
-  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  createdAt DateTime @default(now()) @db.DateTime(3)
 }
 
 model SpeechJob {
-  id String @id @default(uuid()) @db.Uuid
-  accountId String @db.Uuid
+  id String @id @default(uuid()) @db.Char(36)
+  accountId String @db.Char(36)
   status String @default("queued")
-  text String @default("")
+  text String @default(dbgenerated("('')")) @db.LongText
   error String?
-  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  createdAt DateTime @default(now()) @db.DateTime(3)
   @@index([accountId, createdAt])
 }
 
 model ChatUsage {
-  accountId String @db.Uuid
+  accountId String @db.Char(36)
   day String
   turns Int @default(0)
   @@id([accountId, day])
 }
 model PetLife {
-  petId String @id @db.Uuid
+  petId String @id @db.Char(36)
   revision Int @default(1)
   state Json
-  updatedAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @default(now()) @db.DateTime(3)
   pet Pet @relation(fields: [petId], references: [id], onDelete: Restrict)
 }
 model Inventory {
-  playerId String @db.Uuid
+  playerId String @db.Char(36)
   itemId String
   quantity Int
   player Player @relation(fields: [playerId], references: [id], onDelete: Restrict)
   @@id([playerId, itemId])
 }
 model StarterGrant {
-  playerId String @id @db.Uuid
+  playerId String @id @db.Char(36)
   configVersion String
   items Json
   createdAt DateTime @default(now())
   player Player @relation(fields: [playerId], references: [id], onDelete: Restrict)
 }
 model IdempotencyRecord {
-  accountId String @db.Uuid
+  accountId String @db.Char(36)
   operation String
   key String @db.VarChar(128)
   requestHash String @db.Char(64)
@@ -222,16 +222,16 @@ model IdempotencyRecord {
 }
 
 model Trip {
-  id String @id @default(uuid()) @db.Uuid
-  playerId String @db.Uuid
-  petId String? @db.Uuid
+  id String @id @default(uuid()) @db.Char(36)
+  playerId String @db.Char(36)
+  petId String? @db.Char(36)
   configVersion String
   destinationId String
   loadout Json
   rewards Json
-  startedAt DateTime @db.Timestamptz(3)
-  returnAt DateTime @db.Timestamptz(3)
-  claimedAt DateTime? @db.Timestamptz(3)
+  startedAt DateTime @db.DateTime(3)
+  returnAt DateTime @db.DateTime(3)
+  claimedAt DateTime? @db.DateTime(3)
   claimResponse Json?
   player Player @relation(fields: [playerId], references: [id], onDelete: Restrict)
   pet Pet? @relation(fields: [petId], references: [id], onDelete: Restrict)
@@ -247,28 +247,28 @@ enum TripLedgerKind {
 }
 
 model TripLedger {
-  id String @id @default(uuid()) @db.Uuid
-  tripId String @db.Uuid
+  id String @id @default(uuid()) @db.Char(36)
+  tripId String @db.Char(36)
   kind TripLedgerKind
   items Json
-  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  createdAt DateTime @default(now()) @db.DateTime(3)
   trip Trip @relation(fields: [tripId], references: [id], onDelete: Restrict)
   @@unique([tripId, kind])
 }
 
 model CollectionEntry {
-  playerId String @db.Uuid
+  playerId String @db.Char(36)
   itemId String
   quantity Int
-  firstCollectedAt DateTime @default(now()) @db.Timestamptz(3)
+  firstCollectedAt DateTime @default(now()) @db.DateTime(3)
   player Player @relation(fields: [playerId], references: [id], onDelete: Restrict)
   @@id([playerId, itemId])
 }
 
 model MediaAsset {
-  id String @id @default(uuid()) @db.Uuid
-  accountId String? @db.Uuid
-  turnId String? @db.Uuid
+  id String @id @default(uuid()) @db.Char(36)
+  accountId String? @db.Char(36)
+  turnId String? @db.Char(36)
   kind String
   width Int
   height Int
@@ -277,42 +277,43 @@ model MediaAsset {
   appearance String?
   theme String?
   style String?
-  deletedAt DateTime? @db.Timestamptz(3)
-  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  purgedAt DateTime? @db.DateTime(3)
+  deletedAt DateTime? @db.DateTime(3)
+  createdAt DateTime @default(now()) @db.DateTime(3)
   account Account? @relation(fields: [accountId], references: [id], onDelete: Restrict)
   turn ChatTurn? @relation(fields: [turnId], references: [id], onDelete: Restrict)
   jobs ImageJob[]
   @@index([accountId, turnId])
-  @@index([kind, destination, appearance, theme, style])
+  @@index([accountId, kind, destination, appearance])
 }
 
 model ImageJob {
-  id String @id @default(uuid()) @db.Uuid
-  accountId String @db.Uuid
-  petId String @db.Uuid
-  turnId String? @unique @db.Uuid
-  tripId String? @unique @db.Uuid
+  id String @id @default(uuid()) @db.Char(36)
+  accountId String @db.Char(36)
+  petId String @db.Char(36)
+  turnId String? @unique @db.Char(36)
+  tripId String? @unique @db.Char(36)
   epoch Int?
   origin String
   status String @default("queued")
-  prompt String
+  prompt String @db.LongText
   width Int @default(2048)
   height Int @default(2048)
-  referenceIds String[] @default([])
+  referenceIds Json @default("[]")
   destination String?
   appearance String?
   theme String?
   style String?
-  imageId String? @db.Uuid
+  imageId String? @db.Char(36)
   error String?
   attempt Int @default(1)
   model String?
-  resultUrl String?
-  submittedAt DateTime? @db.Timestamptz(3)
-  nextAt DateTime @default(now()) @db.Timestamptz(3)
+  resultUrl String? @db.LongText
+  submittedAt DateTime? @db.DateTime(3)
+  nextAt DateTime @default(now()) @db.DateTime(3)
   saveAttempts Int @default(0)
-  createdAt DateTime @default(now()) @db.Timestamptz(3)
-  updatedAt DateTime @default(now()) @updatedAt @db.Timestamptz(3)
+  createdAt DateTime @default(now()) @db.DateTime(3)
+  updatedAt DateTime @default(now()) @updatedAt @db.DateTime(3)
   account Account @relation(fields: [accountId], references: [id], onDelete: Restrict)
   turn ChatTurn? @relation(fields: [turnId], references: [id], onDelete: Restrict)
   trip Trip? @relation(fields: [tripId], references: [id], onDelete: Restrict)
@@ -328,7 +329,7 @@ model ImageBudget {
 }
 
 model ImageCharge {
-  jobId String @db.Uuid
+  jobId String @db.Char(36)
   attempt Int
   day String @db.VarChar(10)
   amountFen Int
@@ -338,14 +339,14 @@ model ImageCharge {
 }
 
 model ImageGift {
-  petId String @db.Uuid
+  petId String @db.Char(36)
   day String @db.VarChar(10)
-  turnId String @unique @db.Uuid
+  turnId String @unique @db.Char(36)
   @@id([petId, day])
 }
 
 model EnvironmentPreference {
-  accountId String @id @db.Uuid
+  accountId String @id @db.Char(36)
   revision Int @default(0)
   consentRevision Int @default(0)
   consent String @default("unset")
@@ -354,30 +355,30 @@ model EnvironmentPreference {
   cityLabel String?
   latitude Float?
   longitude Float?
-  updatedAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @default(now()) @db.DateTime(3)
   account Account @relation(fields: [accountId], references: [id], onDelete: Restrict)
 }
 model CityWeather {
   cityId String @id
   payload Json
-  fetchedAt DateTime @db.Timestamptz(3)
+  fetchedAt DateTime @db.DateTime(3)
 }
 model PetState {
-  petId String @id @db.Uuid
-  accountId String @db.Uuid
+  petId String @id @db.Char(36)
+  accountId String @db.Char(36)
   revision Int @default(1)
   state Json
-  appearanceVersionId String @db.Uuid
+  appearanceVersionId String @db.Char(36)
   capabilityVersion Int @default(1)
-  executionId String? @unique @db.Uuid
-  decisionOwner String? @db.Uuid
-  decisionUntil DateTime? @db.Timestamptz(3)
+  executionId String? @unique @db.Char(36)
+  decisionOwner String? @db.Char(36)
+  decisionUntil DateTime? @db.DateTime(3)
   fencingToken Int @default(0)
   enabled Boolean @default(true)
-  nextDecisionAt DateTime @default(dbgenerated("(now() + interval '20 minutes')")) @db.Timestamptz(3)
+  nextDecisionAt DateTime @default(dbgenerated("(CURRENT_TIMESTAMP(3) + INTERVAL 20 MINUTE)")) @db.DateTime(3)
   scheduleToken Int @default(0)
-  scheduleLeaseUntil DateTime? @db.Timestamptz(3)
-  updatedAt DateTime @default(now()) @db.Timestamptz(3)
+  scheduleLeaseUntil DateTime? @db.DateTime(3)
+  updatedAt DateTime @default(now()) @db.DateTime(3)
   pet Pet @relation(fields: [petId], references: [id], onDelete: Restrict)
   account Account @relation(fields: [accountId], references: [id], onDelete: Restrict)
   appearance AppearanceVersion @relation(fields: [appearanceVersionId], references: [id], onDelete: Restrict)
@@ -387,75 +388,75 @@ model PetState {
 }
 
 model ChatExpressionState {
-  petId String @id @db.Uuid
-  accountId String @db.Uuid
-  sessionId String @db.Uuid
-  turnId String @db.Uuid
-  appearanceVersionId String @db.Uuid
+  petId String @id @db.Char(36)
+  accountId String @db.Char(36)
+  sessionId String @db.Char(36)
+  turnId String @db.Char(36)
+  appearanceVersionId String @db.Char(36)
   epoch Int
   status String @default("ready")
   revision Int @default(1)
   key String @default("calm")
   label String @default("安静陪伴")
-  expressionId String? @db.Uuid
+  expressionId String? @db.Char(36)
   error String?
-  createdAt DateTime @default(now()) @db.Timestamptz(3)
-  updatedAt DateTime @default(now()) @updatedAt @db.Timestamptz(3)
+  createdAt DateTime @default(now()) @db.DateTime(3)
+  updatedAt DateTime @default(now()) @updatedAt @db.DateTime(3)
   @@index([status, updatedAt])
 }
 
 model ChatExpressionDecision {
-  turnId String @id @db.Uuid
-  petId String @db.Uuid
-  accountId String @db.Uuid
-  sessionId String @db.Uuid
-  appearanceVersionId String @db.Uuid
+  turnId String @id @db.Char(36)
+  petId String @db.Char(36)
+  accountId String @db.Char(36)
+  sessionId String @db.Char(36)
+  appearanceVersionId String @db.Char(36)
   epoch Int
   status String @default("queued")
   attempts Int @default(0)
-  nextAt DateTime @default(now()) @db.Timestamptz(3)
+  nextAt DateTime @default(now()) @db.DateTime(3)
   choice String?
   error String?
-  createdAt DateTime @default(now()) @db.Timestamptz(3)
-  updatedAt DateTime @default(now()) @updatedAt @db.Timestamptz(3)
+  createdAt DateTime @default(now()) @db.DateTime(3)
+  updatedAt DateTime @default(now()) @updatedAt @db.DateTime(3)
   @@index([status, nextAt])
 }
 
 model ChatExpression {
-  id String @id @default(uuid()) @db.Uuid
-  accountId String @db.Uuid
-  petId String @db.Uuid
-  appearanceVersionId String @db.Uuid
-  createdByTurnId String @db.Uuid
-  sessionId String @db.Uuid
+  id String @id @default(uuid()) @db.Char(36)
+  accountId String @db.Char(36)
+  petId String @db.Char(36)
+  appearanceVersionId String @db.Char(36)
+  createdByTurnId String @db.Char(36)
+  sessionId String @db.Char(36)
   epoch Int
   key String
   label String
   status String @default("queued")
-  frameIds String[] @default([])
-  frameDurationsMs Int[] @default([])
+  frameIds Json @default("[]")
+  frameDurationsMs Json @default("[]")
   quotaDay String @db.VarChar(10)
-  sourceUrl String?
+  sourceUrl String? @db.LongText
   error String?
-  submittedAt DateTime? @db.Timestamptz(3)
+  submittedAt DateTime? @db.DateTime(3)
   amountFen Int @default(0)
   budgetDay String? @db.VarChar(10)
   chargeStatus String @default("none")
-  deletedAt DateTime? @db.Timestamptz(3)
-  createdAt DateTime @default(now()) @db.Timestamptz(3)
-  updatedAt DateTime @default(now()) @updatedAt @db.Timestamptz(3)
+  deletedAt DateTime? @db.DateTime(3)
+  createdAt DateTime @default(now()) @db.DateTime(3)
+  updatedAt DateTime @default(now()) @updatedAt @db.DateTime(3)
   @@unique([id, petId, appearanceVersionId])
   @@index([petId, appearanceVersionId, key, status])
   @@index([petId, quotaDay])
   @@index([status, updatedAt])
 }
 model AppearanceVersion {
-  id String @id @default(uuid()) @db.Uuid
-  petId String @db.Uuid
+  id String @id @default(uuid()) @db.Char(36)
+  petId String @db.Char(36)
   version Int @default(1)
   referenceHash String @db.Char(64)
   status String @default("active")
-  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  createdAt DateTime @default(now()) @db.DateTime(3)
   pet Pet @relation(fields: [petId], references: [id], onDelete: Restrict)
   states PetState[]
   capabilities PetCapability[]
@@ -465,14 +466,14 @@ model AppearanceVersion {
   @@unique([id, petId])
 }
 model ContentVersion {
-  id String @id @default(uuid()) @db.Uuid
-  appearanceVersionId String @db.Uuid
+  id String @id @default(uuid()) @db.Char(36)
+  appearanceVersionId String @db.Char(36)
   semanticKey String @db.VarChar(120)
   kind String
   label String @db.VarChar(80)
   manifest Json
   status String @default("ready")
-  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  createdAt DateTime @default(now()) @db.DateTime(3)
   appearance AppearanceVersion @relation(fields: [appearanceVersionId], references: [id], onDelete: Restrict)
   capabilities PetCapability[]
   artifacts AssetArtifact[]
@@ -481,8 +482,8 @@ model ContentVersion {
   @@unique([id, appearanceVersionId])
 }
 model AssetArtifact {
-  id String @id @default(uuid()) @db.Uuid
-  contentVersionId String @db.Uuid
+  id String @id @default(uuid()) @db.Char(36)
+  contentVersionId String @db.Char(36)
   sha256 String @db.Char(64)
   bytes Int
   width Int
@@ -490,9 +491,9 @@ model AssetArtifact {
   content ContentVersion @relation(fields: [contentVersionId], references: [id], onDelete: Restrict)
 }
 model PetCapability {
-  petId String @db.Uuid
-  appearanceVersionId String @db.Uuid
-  contentVersionId String @db.Uuid
+  petId String @db.Char(36)
+  appearanceVersionId String @db.Char(36)
+  contentVersionId String @db.Char(36)
   enabled Boolean @default(true)
   pet Pet @relation(fields: [petId], references: [id], onDelete: Restrict)
   appearance AppearanceVersion @relation(fields: [appearanceVersionId], references: [id], onDelete: Restrict)
@@ -500,14 +501,14 @@ model PetCapability {
   @@id([petId, contentVersionId])
 }
 model ActionExecution {
-  id String @id @default(uuid()) @db.Uuid
-  petId String @db.Uuid
-  contentVersionId String @db.Uuid
-  runId String? @db.Uuid
+  id String @id @default(uuid()) @db.Char(36)
+  petId String @db.Char(36)
+  contentVersionId String @db.Char(36)
+  runId String? @db.Char(36)
   status String @default("active")
-  startedAt DateTime @db.Timestamptz(3)
-  endsAt DateTime @db.Timestamptz(3)
-  completedAt DateTime? @db.Timestamptz(3)
+  startedAt DateTime @db.DateTime(3)
+  endsAt DateTime @db.DateTime(3)
+  completedAt DateTime? @db.DateTime(3)
   stateVersion Int
   pet Pet @relation(fields: [petId], references: [id], onDelete: Restrict)
   content ContentVersion @relation(fields: [contentVersionId], references: [id], onDelete: Restrict)
@@ -516,16 +517,16 @@ model ActionExecution {
   @@index([status, endsAt])
 }
 model ActionEffectLedger {
-  executionId String @db.Uuid
+  executionId String @db.Char(36)
   phase String
   effect Json
   execution ActionExecution @relation(fields: [executionId], references: [id], onDelete: Restrict)
   @@id([executionId, phase])
 }
 model BehaviorHourPlan {
-  id String @id @default(uuid()) @db.Uuid
-  petId String @db.Uuid
-  hourStartUtc DateTime @db.Timestamptz(3)
+  id String @id @default(uuid()) @db.Char(36)
+  petId String @db.Char(36)
+  hourStartUtc DateTime @db.DateTime(3)
   count Int
   dispatched Int @default(0)
   partial Boolean @default(false)
@@ -535,14 +536,14 @@ model BehaviorHourPlan {
   @@unique([petId, hourStartUtc])
 }
 model BehaviorScheduleSlot {
-  id String @id @default(uuid()) @db.Uuid
-  planId String @db.Uuid
+  id String @id @default(uuid()) @db.Char(36)
+  planId String @db.Char(36)
   ordinal Int
-  plannedAt DateTime @db.Timestamptz(3)
-  expiresAt DateTime @db.Timestamptz(3)
+  plannedAt DateTime @db.DateTime(3)
+  expiresAt DateTime @db.DateTime(3)
   status String @default("pending")
-  leaseOwner String? @db.Uuid
-  leaseUntil DateTime? @db.Timestamptz(3)
+  leaseOwner String? @db.Char(36)
+  leaseUntil DateTime? @db.DateTime(3)
   fencingToken Int @default(0)
   plan BehaviorHourPlan @relation(fields: [planId], references: [id], onDelete: Restrict)
   run BehaviorRun?
@@ -550,13 +551,13 @@ model BehaviorScheduleSlot {
   @@index([status, plannedAt])
 }
 model BehaviorRun {
-  id String @id @default(uuid()) @db.Uuid
-  accountId String @db.Uuid
-  petId String @db.Uuid
+  id String @id @default(uuid()) @db.Char(36)
+  accountId String @db.Char(36)
+  petId String @db.Char(36)
   source String
   sourceKey String @db.VarChar(200)
-  slotId String? @unique @db.Uuid
-  turnId String? @db.Uuid
+  slotId String? @unique @db.Char(36)
+  turnId String? @db.Char(36)
   requestHash String @db.Char(64)
   status String @default("pending")
   result Json?
@@ -564,9 +565,9 @@ model BehaviorRun {
   request Json?
   response Json?
   steps Json?
-  startedAt DateTime @default(now()) @db.Timestamptz(3)
-  finishedAt DateTime? @db.Timestamptz(3)
-  traceExpiresAt DateTime? @db.Timestamptz(3)
+  startedAt DateTime @default(now()) @db.DateTime(3)
+  finishedAt DateTime? @db.DateTime(3)
+  traceExpiresAt DateTime? @db.DateTime(3)
   timezone String @db.VarChar(80)
   localDate String @db.VarChar(10)
   account Account @relation(fields: [accountId], references: [id], onDelete: Restrict)
@@ -579,66 +580,66 @@ model BehaviorRun {
   @@index([traceExpiresAt])
 }
 model PetUtteranceJob {
-  runId String @id @db.Uuid
+  runId String @id @db.Char(36)
   mode String
   status String @default("queued")
   context Json?
-  leaseOwner String? @db.Uuid
-  leaseUntil DateTime? @db.Timestamptz(3)
-  startedAt DateTime? @db.Timestamptz(3)
-  finishedAt DateTime? @db.Timestamptz(3)
+  leaseOwner String? @db.Char(36)
+  leaseUntil DateTime? @db.DateTime(3)
+  startedAt DateTime? @db.DateTime(3)
+  finishedAt DateTime? @db.DateTime(3)
   error String?
   usage Json?
-  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  createdAt DateTime @default(now()) @db.DateTime(3)
   run BehaviorRun @relation(fields: [runId], references: [id], onDelete: Restrict)
   chatTurn ChatTurn?
   @@index([status, createdAt])
 }
 model RenderReceipt {
-  id String @id @default(uuid()) @db.Uuid
-  runId String @db.Uuid
+  id String @id @default(uuid()) @db.Char(36)
+  runId String @db.Char(36)
   deviceSessionId String @db.VarChar(120)
-  executionId String @db.Uuid
-  contentVersionId String @db.Uuid
+  executionId String @db.Char(36)
+  contentVersionId String @db.Char(36)
   stateVersion Int
   kind String
-  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  createdAt DateTime @default(now()) @db.DateTime(3)
   run BehaviorRun @relation(fields: [runId], references: [id], onDelete: Cascade)
   @@unique([runId, deviceSessionId, kind])
 }
 model LifeEvent {
-  id String @id @default(uuid()) @db.Uuid
-  accountId String @db.Uuid
-  petId String @db.Uuid
+  id String @id @default(uuid()) @db.Char(36)
+  accountId String @db.Char(36)
+  petId String @db.Char(36)
   eventKey String @unique
   kind String
-  text String
+  text String @db.LongText
   timezone String @db.VarChar(80)
   localDate String @db.VarChar(10)
-  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  createdAt DateTime @default(now()) @db.DateTime(3)
   @@index([accountId, petId, createdAt])
 }
 model AccountMemoryState {
-  accountId String @id @db.Uuid
+  accountId String @id @db.Char(36)
   memoryRevision Int @default(0)
   memoryEpoch Int @default(0)
   preferredAddress String? @db.VarChar(80)
   account Account @relation(fields: [accountId], references: [id], onDelete: Restrict)
 }
 model MemoryEntry {
-  sourceEventId String? @unique @db.Uuid
-  id String @id @default(uuid()) @db.Uuid
-  accountId String @db.Uuid
-  petId String? @db.Uuid
+  sourceEventId String? @unique @db.Char(36)
+  id String @id @default(uuid()) @db.Char(36)
+  accountId String @db.Char(36)
+  petId String? @db.Char(36)
   scope String
   scopeOwnerKey String
   kind String
   canonicalKey String @db.VarChar(180)
   text String @db.VarChar(1000)
-  sourceTurnId String? @db.Uuid
+  sourceTurnId String? @db.Char(36)
   status String @default("active")
   revision Int @default(1)
-  updatedAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @default(now()) @db.DateTime(3)
   account Account @relation(fields: [accountId], references: [id], onDelete: Restrict)
   pet Pet? @relation(fields: [petId], references: [id], onDelete: Restrict)
   relations MemoryRelation[]
@@ -646,46 +647,46 @@ model MemoryEntry {
   @@index([accountId, scopeOwnerKey, status])
 }
 model MemoryEntity {
-  id String @id @default(uuid()) @db.Uuid
-  accountId String @db.Uuid
+  id String @id @default(uuid()) @db.Char(36)
+  accountId String @db.Char(36)
   scopeOwnerKey String
   entityType String
   canonicalName String @db.VarChar(160)
   @@unique([id, accountId])
 }
 model MemoryRelation {
-  id String @id @default(uuid()) @db.Uuid
-  accountId String @db.Uuid
-  petId String @db.Uuid
-  subjectId String @db.Uuid
+  id String @id @default(uuid()) @db.Char(36)
+  accountId String @db.Char(36)
+  petId String @db.Char(36)
+  subjectId String @db.Char(36)
   predicate String @db.VarChar(80)
-  objectId String @db.Uuid
-  evidenceMemoryId String @db.Uuid
+  objectId String @db.Char(36)
+  evidenceMemoryId String @db.Char(36)
   status String @default("confirmed")
   revision Int @default(1)
-  validFrom DateTime @default(now()) @db.Timestamptz(3)
-  validTo DateTime? @db.Timestamptz(3)
+  validFrom DateTime @default(now()) @db.DateTime(3)
+  validTo DateTime? @db.DateTime(3)
   evidence MemoryEntry @relation(fields: [evidenceMemoryId], references: [id], onDelete: Restrict)
   @@unique([petId, subjectId, predicate, objectId])
 }
 model ProfileChangeProposal {
-  id String @id @default(uuid()) @db.Uuid
-  petId String @db.Uuid
+  id String @id @default(uuid()) @db.Char(36)
+  petId String @db.Char(36)
   traitKey String
   delta Float
-  evidenceMemoryId String @db.Uuid
+  evidenceMemoryId String @db.Char(36)
   localDate String @db.VarChar(10)
   status String @default("pending")
-  appliedAt DateTime? @db.Timestamptz(3)
+  appliedAt DateTime? @db.DateTime(3)
   evidence MemoryEntry @relation(fields: [evidenceMemoryId], references: [id], onDelete: Restrict)
   @@unique([petId, traitKey, evidenceMemoryId])
 }
 model GenerationJob {
-  id String @id @default(uuid()) @db.Uuid
-  accountId String @db.Uuid
-  petId String @db.Uuid
-  appearanceVersionId String @db.Uuid
-  createdByTurnId String @db.Uuid
+  id String @id @default(uuid()) @db.Char(36)
+  accountId String @db.Char(36)
+  petId String @db.Char(36)
+  appearanceVersionId String @db.Char(36)
+  createdByTurnId String @db.Char(36)
   kind String
   description String @db.VarChar(1000)
   semanticKey String @db.VarChar(120)
@@ -693,17 +694,17 @@ model GenerationJob {
   workflowVersion String @default("held-pose-v1")
   status String @default("queued")
   error String?
-  outputContentVersionId String? @db.Uuid
-  sourceUrl String?
+  outputContentVersionId String? @db.Char(36)
+  sourceUrl String? @db.LongText
   sourceHash String? @db.Char(64)
   reservedFen Int @default(0)
   budgetDay String? @db.VarChar(10)
-  submittedAt DateTime? @db.Timestamptz(3)
+  submittedAt DateTime? @db.DateTime(3)
   chargedFen Int?
-  nextAt DateTime @default(now()) @db.Timestamptz(3)
-  deadlineAt DateTime @db.Timestamptz(3)
-  createdAt DateTime @default(now()) @db.Timestamptz(3)
-  updatedAt DateTime @default(now()) @db.Timestamptz(3)
+  nextAt DateTime @default(now()) @db.DateTime(3)
+  deadlineAt DateTime @db.DateTime(3)
+  createdAt DateTime @default(now()) @db.DateTime(3)
+  updatedAt DateTime @default(now()) @db.DateTime(3)
   account Account @relation(fields: [accountId], references: [id], onDelete: Restrict)
   pet Pet @relation(fields: [petId], references: [id], onDelete: Restrict)
   appearance AppearanceVersion @relation(fields: [appearanceVersionId], references: [id], onDelete: Restrict)
@@ -718,136 +719,136 @@ model GenerationBudget {
   @@id([scope, day])
 }
 model CompanionToolCall {
-  turnId String @db.Uuid
+  turnId String @db.Char(36)
   callId String @db.VarChar(160)
   name String
   requestHash String @db.Char(64)
   result Json
-  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  createdAt DateTime @default(now()) @db.DateTime(3)
   @@id([turnId, callId])
 }
 
 model PetStoryEvent {
   chatEvidenceWithdrawn Boolean @default(false)
-  chatEvidenceBefore DateTime? @db.Timestamptz(3)
-  id String @id @default(uuid()) @db.Uuid
-  accountId String @db.Uuid
-  petId String @db.Uuid
-  originRunId String @unique @db.Uuid
+  chatEvidenceBefore DateTime? @db.DateTime(3)
+  id String @id @default(uuid()) @db.Char(36)
+  accountId String @db.Char(36)
+  petId String @db.Char(36)
+  originRunId String @unique @db.Char(36)
   newsSourceId String? @db.VarChar(160)
   consentRevision Int @default(0)
   revision Int @default(1)
   status String @default("open")
   draft Json
-  createdAt DateTime @default(now()) @db.Timestamptz(3)
-  expiresAt DateTime @db.Timestamptz(3)
-  acceptedAt DateTime? @db.Timestamptz(3)
+  createdAt DateTime @default(now()) @db.DateTime(3)
+  expiresAt DateTime @db.DateTime(3)
+  acceptedAt DateTime? @db.DateTime(3)
   responseText String? @db.VarChar(500)
   memoryEpoch Int
   outcome Json?
-  leaseToken String? @db.Uuid
-  leaseUntil DateTime? @db.Timestamptz(3)
+  leaseToken String? @db.Char(36)
+  leaseUntil DateTime? @db.DateTime(3)
   @@unique([petId, newsSourceId])
   @@index([status, expiresAt])
   @@index([petId, status, createdAt])
   @@index([petId, chatEvidenceBefore])
 }
 model PetStoryDraftJob {
-  runId String @id @db.Uuid
-  petId String @db.Uuid
+  runId String @id @db.Char(36)
+  petId String @db.Char(36)
   status String @default("queued")
-  updatedAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @default(now()) @db.DateTime(3)
   @@index([status, updatedAt])
 }
 
 model PetArtJob {
-  id String @id @default(uuid()) @db.Uuid
-  accountId String @db.Uuid
-  petId String @db.Uuid
+  id String @id @default(uuid()) @db.Char(36)
+  accountId String @db.Char(36)
+  petId String @db.Char(36)
   month Int
   timezone String @db.VarChar(100)
-  description String @default("")
-  references Bytes[]
+  description String @default(dbgenerated("('')")) @db.LongText
+  references Json
   status String @default("queued") @db.VarChar(20)
   error String? @db.VarChar(64)
-  notBefore DateTime @default(now()) @db.Timestamptz(3)
-  lease String? @db.Uuid
+  notBefore DateTime @default(now()) @db.DateTime(3)
+  lease String? @db.Char(36)
   attempt Int @default(0)
   skillHash String? @db.Char(64)
-  baseImage Bytes?
-  actionSheet Bytes?
+  baseImage String?
+  actionSheet String?
   contextRevision Int?
   contextEpoch Int?
-  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  createdAt DateTime @default(now()) @db.DateTime(3)
   @@unique([petId, month])
   @@index([status, notBefore])
   @@index([accountId, month])
 }
 
 model PetArtEdition {
-  appearanceVersionId String @id @db.Uuid
-  petId String @db.Uuid
-  accountId String @db.Uuid
+  appearanceVersionId String @id @db.Char(36)
+  petId String @db.Char(36)
+  accountId String @db.Char(36)
   month Int
-  contentVersionId String @unique @db.Uuid
-  posterId String @db.Uuid
-  gifId String @db.Uuid
+  contentVersionId String @unique @db.Char(36)
+  posterId String @db.Char(36)
+  gifId String @db.Char(36)
   @@unique([petId, month])
 }
 
 model PetArtBlob {
-  id String @id @db.Uuid
-  accountId String @db.Uuid
-  bytes Bytes
+  id String @id @db.Char(36)
+  accountId String @db.Char(36)
+  objectKey String
 }
 
 model PetLifetime {
-  petId String @id @db.Uuid
-  bornAt DateTime @db.Timestamptz(3)
+  petId String @id @db.Char(36)
+  bornAt DateTime @db.DateTime(3)
   birthTimezone String @db.VarChar(80)
   origin String
   birthPillars Json?
-  anniversaryAt DateTime @db.Timestamptz(3)
-  nextAt DateTime @db.Timestamptz(3)
-  healthSeed String @default(uuid()) @db.Uuid
+  anniversaryAt DateTime @db.DateTime(3)
+  nextAt DateTime @db.DateTime(3)
+  healthSeed String @default(uuid()) @db.Char(36)
   settledHours Int @default(0)
   month Int @default(1)
   health Int @default(100)
   fullnessUnits Int @default(10000)
   portions Int @default(0)
-  nextForageAt DateTime? @db.Timestamptz(3)
-  nextTendAt DateTime? @db.Timestamptz(3)
-  diedAt DateTime? @db.Timestamptz(3)
+  nextForageAt DateTime? @db.DateTime(3)
+  nextTendAt DateTime? @db.DateTime(3)
+  diedAt DateTime? @db.DateTime(3)
   deathReason String?
   @@index([diedAt, nextAt])
 }
 model PetLifeMonth {
-  petId String @db.Uuid
+  petId String @db.Char(36)
   month Int
-  startedAt DateTime @db.Timestamptz(3)
+  startedAt DateTime @db.DateTime(3)
   profile Json
   @@id([petId, month])
 }
 model PetCareLedger {
-  id String @id @default(uuid()) @db.Uuid
-  petId String @db.Uuid
+  id String @id @default(uuid()) @db.Char(36)
+  petId String @db.Char(36)
   source String
-  at DateTime @db.Timestamptz(3)
+  at DateTime @db.DateTime(3)
   quantity Int
   @@index([petId, at])
 }
 
 model PetArtCall {
-  id String @id @db.Uuid
-  jobId String @db.Uuid
+  id String @id @db.Char(36)
+  jobId String @db.Char(36)
   step String @db.VarChar(12)
   day String @db.VarChar(10)
   reservedFen Int
   actualFen Int?
-  reconciledAt DateTime? @db.Timestamptz(3)
+  reconciledAt DateTime? @db.DateTime(3)
   status String @db.VarChar(20)
-  createdAt DateTime @default(now()) @db.Timestamptz(3)
-  finishedAt DateTime? @db.Timestamptz(3)
+  createdAt DateTime @default(now()) @db.DateTime(3)
+  finishedAt DateTime? @db.DateTime(3)
   @@index([day, status])
 }
 
@@ -857,15 +858,15 @@ model WorldBulletin {
   title String @db.VarChar(320)
   url String
   topic String
-  occurredAt DateTime @db.Timestamptz(3)
+  occurredAt DateTime @db.DateTime(3)
   latitude Float?
   longitude Float?
   @@index([occurredAt])
 }
 
 model PetStoryEvidence {
-  eventId String @db.Uuid
-  memoryId String @db.Uuid
+  eventId String @db.Char(36)
+  memoryId String @db.Char(36)
   revision Int
   @@id([eventId, memoryId])
   @@index([memoryId])
@@ -873,8 +874,8 @@ model PetStoryEvidence {
 
 
 model PetStoryTurnEvidence {
-  eventId String @db.Uuid
-  turnId String @db.Uuid
+  eventId String @db.Char(36)
+  turnId String @db.Char(36)
   @@id([eventId, turnId])
   @@index([turnId])
 }

@@ -1,3 +1,19 @@
+# 登录与注册纸卡 · 2026-12-01
+
+验收范围为丸宠原生 App 的两个账号入口。左图为用户选定的登录或注册面，右图为同一状态的模拟器截图。对照图按相同宽度等比缩放，保留设备系统栏和真实屏幕高度。
+
+- [iPhone 16e 与定稿对照](docs/previews/auth-cards/ios.jpg)，iOS 26.2，390 × 844 点，截图为 1170 × 2532 像素。
+- [Android 与定稿对照](docs/previews/auth-cards/android.jpg)，API 36.1，截图为 1080 × 2400 像素。
+- [美术来源和切片清单](apps/mobile/src/assets/auth/source.json)记录了双屏定稿的 SHA-256、两个 602 × 1228 画板的裁切位置及每个资源的校验值。
+
+默认字号下，对照小熊猫、纸边、标题、表单横线、笔刷按钮和切面入口。iPhone 截图等比缩至画板宽度并对齐纸卡后，五组元素各自的纵向偏差均在 1 个原稿像素以内。系统安全区决定整张纸卡的纵向留白。SVG 笔刷和图层边缘经过原生抗锯齿与缩放，未达到逐像素一致。
+
+首轮 iOS 截图顶部出现 React Native 调试横幅。待横幅消失后重新采集两面，最终对照采用未修图的应用截图。大字号布局改用可伸展的纸卡中段，完整保留小熊猫和下边缘，短屏翻面后回到页首。
+
+iOS 使用独立本地服务和临时 PostgreSQL 数据库完成注册，再使用同一账号登录，两次都进入「迎接我的幼宠」。默认字号输入密码后，登录按钮底部位于屏幕第 489 点，键盘从第 509 点开始。辅助功能大字号下也实际点按了键盘上方的「创建账号」。Android 实测了双向翻面、邮箱保留、密码清空及软键盘的输入焦点顺序。
+
+**本轮视觉验收 final result: passed。** 验收设备为模拟器。物理设备与线上环境未参与本轮验证。
+
 # Washi v2 原生 UI 验收 · 2026-11-01
 
 本轮目标：在现有 React Native + Godot App 中还原已批准的 28 张页面与交互稿，保留室内主页和原有入口，使用最新 Washi v2 色彩、纸面、水彩素材与 Doodle 图标参考。
@@ -58,7 +74,7 @@ Scope: selected engawa home with the user-requested 24-frame sprite, native rout
 
 Source visual truth: design/2026-10-18-ui-study/01-engawa.png, 853×1844; animated character asset: assets/godot/engawa/cat-idle-24.png, 1536×1024, 24 frames.
 
-Implementation screenshots: assets/review/engawa-integration/home.png, menu.png, away.png, bag.png, collection.png, small-home.png. Native Godot rendering, no browser chrome. Main comparison at390×844; source art is proportionally scaled without stretching. The24-frame character is a separately redrawn asset and is not subject to the obsolete pixel-error claim from the earlier shader version.
+Native Godot rendering, no browser chrome. Main comparison at390×844; source art is proportionally scaled without stretching. The24-frame character is a separately redrawn asset and is not subject to the obsolete pixel-error claim from the earlier shader version.
 
 ## Findings and fixes
 

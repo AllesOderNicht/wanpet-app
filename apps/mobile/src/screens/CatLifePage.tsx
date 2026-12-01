@@ -7,6 +7,9 @@ import { Action, colors, Copy as BodyCopy, Empty, Icon, Page, titleFont } from '
 type Props = {
   life?: CatLifeView | null;
   health?: number;
+  fullness?: number;
+  savedPortions?: number;
+  onStock?: () => void;
   nickname?: string;
   overview?: ReactNode;
   close: () => void;
@@ -40,6 +43,9 @@ function PortionDots({ count, max = 3 }: { count: number; max?: number }) {
 export function CatLifePage({
   life,
   health,
+  fullness,
+  savedPortions,
+  onStock,
   nickname,
   overview,
   close,
@@ -94,7 +100,7 @@ export function CatLifePage({
             </View>
           )}
         </View>
-        <PetVitals life={life} health={health} />
+        <PetVitals life={life} health={health} fullness={fullness} />
         {(!life?.body || !facilities) && (
           <Copy style={styles.note}>
             {life ? '新的照顾记录还没送到。已有的小事和软垫位置会保留。' : '还没收到小屋的生活记录，稍后回来看看。'}
@@ -110,9 +116,12 @@ export function CatLifePage({
               添一点吃喝
             </Text>
           </View>
-          {facilities && <PortionDots count={facilities.food.portions} />}
+          {savedPortions === undefined && facilities && <PortionDots count={facilities.food.portions} />}
         </View>
-        <Copy>
+        {savedPortions !== undefined ? <>
+          <Copy>家里备有 {savedPortions} 份粮。它饿了会自己吃。</Copy>
+          <Action label="查看备粮与照护" outline onPress={onStock ?? (()=>{})}/>
+        </> : <><Copy>
           {facilities
             ? `食盆里还有 ${facilities.food.portions} 份${foodFull ? '，已经盛满了。' : '。'}`
             : '食盆的份数还没更新。'}
@@ -138,7 +147,7 @@ export function CatLifePage({
             />
           </View>
         </View>
-        <Copy style={styles.note}>选用背包食物会扣除 1 份旅行食物。</Copy>
+        <Copy style={styles.note}>选用背包食物会扣除 1 份旅行食物。</Copy></>}
 
         <View style={styles.facilityDivider} />
 

@@ -45,13 +45,13 @@ export async function petIsAlive(tx: Transaction, petId: string, now?: Date): Pr
 
 // Used by the indexed worker queries below. p and u are the Pet and Player aliases.
 // A legacy save without a selection is unambiguous only when it contains exactly one pet.
-export const activePetPredicate = Prisma.sql`(u."activePetId" = p.id OR (u."activePetId" IS NULL AND NOT EXISTS (
-  SELECT 1 FROM "Pet" sibling WHERE sibling."playerId" = p."playerId" AND sibling.id <> p.id)))`;
+export const activePetPredicate = Prisma.sql`(u.\`activePetId\` = p.id OR (u.\`activePetId\` IS NULL AND NOT EXISTS (
+  SELECT 1 FROM \`Pet\` sibling WHERE sibling.\`playerId\` = p.\`playerId\` AND sibling.id <> p.id)))`;
 
 export async function petIsActive(tx: Transaction, petId: string) {
   const [result] = await tx.$queryRaw<Array<{ active: boolean }>>`SELECT EXISTS(
-    SELECT 1 FROM "Pet" p JOIN "Player" u ON u.id = p."playerId" WHERE p.id = ${petId}::uuid AND ${activePetPredicate}) AS active`;
-  return result?.active === true;
+    SELECT 1 FROM \`Pet\` p JOIN \`Player\` u ON u.id = p.\`playerId\` WHERE p.id = ${petId} AND ${activePetPredicate}) AS active`;
+  return Boolean(Number(result?.active));
 }
 
 async function livingActionStatus(tx: Transaction, petId: string, now?: Date) {
@@ -223,9 +223,9 @@ export class LifetimeService {
   }
   async tick(accountId?: string) {
     const now = await this.clock(this.game.db);
-    const due = await this.game.db.$queryRaw<Array<{ petId: string }>>`SELECT l."petId" FROM "PetLifetime" l
-      JOIN "Pet" p ON p.id = l."petId" JOIN "Player" u ON u.id = p."playerId" WHERE l."diedAt" IS NULL
-      AND l."nextAt" <= ${now} AND ${activePetPredicate} ${accountId ? Prisma.sql`AND u."accountId" = ${accountId}::uuid` : Prisma.empty} ORDER BY l."nextAt" LIMIT 64`;
+    const due = await this.game.db.$queryRaw<Array<{ petId: string }>>`SELECT l.\`petId\` FROM \`PetLifetime\` l
+      JOIN \`Pet\` p ON p.id = l.\`petId\` JOIN \`Player\` u ON u.id = p.\`playerId\` WHERE l.\`diedAt\` IS NULL
+      AND l.\`nextAt\` <= ${now} AND ${activePetPredicate} ${accountId ? Prisma.sql`AND u.accountId = ${accountId}` : Prisma.empty} ORDER BY l.nextAt LIMIT 64`;
     for (const { petId } of due) {
       await this.game.db.$transaction(async tx => {
         const pet = await tx.pet.findUniqueOrThrow({ where: { id: petId }, select: { player: { select: { accountId: true } } } });

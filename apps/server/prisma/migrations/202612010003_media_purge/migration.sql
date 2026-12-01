@@ -1,0 +1,1 @@
+ALTER TABLE `MediaAsset` ADD COLUMN `purgedAt` DATETIME(3) NULL;

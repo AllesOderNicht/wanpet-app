@@ -43,7 +43,7 @@ import { loadConfig } from '../src/config';
 import { readFreeReaction } from '../src/life-event-rules';
 
 test('event generation has an independent TokenHub switch and free responses can authorize only clearly agreed costs', () => {
-  const env = {NODE_ENV:'test', CLIENT_ORIGIN:'http://localhost', DATABASE_URL:'postgresql://localhost/wanpet_test', TOKEN_HUB_API_KEY:'synthetic', PET_CHAT_ENABLED:'false'};
+  const env = {NODE_ENV:'test', CLIENT_ORIGIN:'http://localhost', DATABASE_URL:'mysql://localhost/wanpet_test', TOKEN_HUB_API_KEY:'synthetic', PET_CHAT_ENABLED:'false'};
   assert.ok(loadConfig(env).eventAuthor);
   assert.equal(loadConfig({...env,PET_EVENTS_ENABLED:'false'}).eventAuthor,undefined);
   const event = readEventDraft({ ...draft,options:[draft.options[0], {label:'把背包里的一份口粮添进碗里',reaction:'它闻闻食盆。',effect:'feed'}] });

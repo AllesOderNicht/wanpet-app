@@ -52,6 +52,28 @@ func run() -> void:
 	scene._process(0.2)
 	assert(JSON.parse_string(scene.take_events()).size() > 0)
 	assert(scene.take_events() == "[]")
+	# A personally generated baseline must also render in an empty room without an action.
+	var cache := OS.get_temp_dir() + "/wanpet-content/bridge-" + str(Time.get_ticks_usec())
+	assert(DirAccess.make_dir_recursive_absolute(cache) == OK)
+	var image := Image.create_empty(64, 64, false, Image.FORMAT_RGBA8)
+	image.fill(Color.TRANSPARENT)
+	image.fill_rect(Rect2i(12, 10, 32, 40), Color.CORAL)
+	var path := cache + "/identity.png"
+	assert(image.save_png(path) == OK)
+	var bytes := FileAccess.get_file_as_bytes(path)
+	var art := {"manifestVersion":1,"appearanceVersionId":"507f1f77-a001-4aa2-8132-ab0000000001","contentVersionId":"507f1f77-a001-4aa2-8132-ab0000000011","frameCount":1,"canvas":{"width":64,"height":64},"anchor":{"x":0.5,"y":0.85},"renderer":{"type":"png_frames"},"playbackMode":"loop","frameDurationsMs":[1200],"artifacts":[{"sha256":FileAccess.get_sha256(path),"bytes":bytes.size()}]}
+	assert(scene.dispatch(JSON.stringify({"type":"appearance","month":1,"manifest":art,"paths":[path]})))
+	var house = scene.rooms.courtyard
+	house.life.reset()
+	assert(house.life.dynamic.visible and not house.pet.sprite.visible)
+	var baby_scale: Vector2 = house.life.dynamic.scale
+	art.appearanceVersionId = "507f1f77-a001-4aa2-8132-ab0000000002"
+	art.contentVersionId = "507f1f77-a001-4aa2-8132-ab0000000012"
+	assert(scene.dispatch(JSON.stringify({"type":"appearance","month":2,"manifest":art,"paths":[path]})))
+	assert(house.life.dynamic.scale.x > baby_scale.x)
+	assert(not scene.dispatch(JSON.stringify({"type":"appearance","month":1,"manifest":art,"paths":[path]})))
+	DirAccess.remove_absolute(path)
+	DirAccess.remove_absolute(cache)
 	print("RN_BRIDGE: live home, scene reuse, separate navigation maps, 121-frame rest, fixed activity proportions without walking and full-screen fit passed")
 	scene.queue_free()
 	await process_frame

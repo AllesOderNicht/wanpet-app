@@ -1,6 +1,7 @@
 [Unit]
 Description=Wanpet development API
-After=network.target postgresql-17.service
+Wants=network-online.target
+After=network-online.target
 
 [Service]
 Type=simple

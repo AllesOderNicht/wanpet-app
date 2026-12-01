@@ -15,6 +15,10 @@ var state_version := 0
 var execution_version := 0
 var dynamic := AnimatedSprite2D.new()
 var dynamic_content := ""
+var base_frames: SpriteFrames
+var base_manifest: Dictionary = {}
+var base_width := 80.0
+var base_month := 0
 const ACTIVITIES = ["sleep", "eat", "drink", "toilet", "read", "watch", "sniff", "rest", "approach", "retreat"]
 const HINTS = {"sleep":"安稳地睡着", "eat":"慢慢吃几口", "drink":"喝一点清水", "toilet":"给它一点私密的时间", "read":"翻看一本小小的图画书", "watch":"安静地望向远处", "sniff":"仔细看看这里", "rest":"舒服地趴一会儿", "approach":"在你身边待着", "retreat":"独自安静一会儿"}
 
@@ -42,8 +46,9 @@ func set_options(_automatic: bool, reduce: bool) -> void:
 
 func reset() -> void:
 	intent = {}
-	dynamic.visible = false
-	dynamic_content = ""
+	if not base_frames:
+		dynamic.visible = false
+		dynamic_content = ""
 	if pet:
 		pet.visible = pet.available
 		pet.sprite.visible = true
@@ -52,6 +57,7 @@ func reset() -> void:
 		pet.after_arrival = {}
 		pet.velocity = Vector2.ZERO
 		pet._set_state("rest")
+		_show_base()
 
 func apply_snapshot(value: Dictionary) -> bool:
 	if not value.get("needs") is Dictionary or not value.get("cushion") in ["sunny", "shelter"]: return false
@@ -81,6 +87,7 @@ func apply_snapshot(value: Dictionary) -> bool:
 	dynamic.visible = false
 	pet.sprite.visible = true
 	_pose()
+	_show_base()
 	return true
 
 func _pose() -> void:
@@ -108,10 +115,42 @@ func _hold_completed() -> void:
 		pet.sprite.set_frame_and_progress(pet.sprite.sprite_frames.get_frame_count(pet.sprite.animation) - 1, 0)
 		pet.sprite.pause()
 
+func _show_base() -> void:
+	if base_frames:
+		_play_frames(base_frames, base_manifest, base_width)
+
+func apply_appearance(manifest: Dictionary, paths: Array, month: int) -> bool:
+	if month < 1 or month > 12 or manifest.get("manifestVersion") != 1:
+		push_warning("Pet appearance rejected: month or manifest version")
+		return false
+	if month < base_month or str(manifest.get("appearanceVersionId", "")).length() != 36:
+		push_warning("Pet appearance rejected: stale month or invalid version")
+		return false
+	if base_manifest.get("contentVersionId") == manifest.get("contentVersionId") and base_frames: return true
+	var frames := _load_frames(manifest, paths)
+	if not frames: return false
+	base_frames = frames
+	base_month = month
+	base_manifest = manifest
+	# Display units in the 390-wide home. The baby grows even within a stage.
+	base_width = minf(118.0, 66.0 + float(month - 1) * 6.5)
+	if dynamic_content != str(intent.get("contentVersionId", "")) or not dynamic.visible or appearance != str(manifest.appearanceVersionId):
+		_show_base()
+	return true
+
 func apply_content(manifest: Dictionary, paths: Array) -> bool:
 	if manifest.get("manifestVersion") != 1 or manifest.get("appearanceVersionId") != appearance or manifest.get("contentVersionId") != intent.get("contentVersionId"): return false
 	if dynamic_content == manifest.get("contentVersionId") and dynamic.visible: return true
-	if manifest.get("renderer", {}).get("type") != "png_frames" or paths.size() != manifest.get("frameCount") or paths.size() < 1 or paths.size() > 120: return false
+	var frames := _load_frames(manifest, paths)
+	if not frames: return false
+	_play_frames(frames, manifest, base_width if base_frames else 128.0)
+	room.hint_changed.emit(str(manifest.get("label", "新的表达")))
+	return true
+
+func _load_frames(manifest: Dictionary, paths: Array) -> SpriteFrames:
+	if manifest.get("renderer", {}).get("type") != "png_frames" or paths.size() != manifest.get("frameCount") or paths.size() < 1 or paths.size() > 120:
+		push_warning("Pet frame list rejected: renderer or frame count")
+		return null
 	var frames := SpriteFrames.new()
 	frames.remove_animation("default")
 	frames.add_animation("content")
@@ -119,26 +158,38 @@ func apply_content(manifest: Dictionary, paths: Array) -> bool:
 	frames.set_animation_loop("content", manifest.get("playbackMode") == "loop")
 	for i in paths.size():
 		var path = paths[i]
-		if not path is String or ".." in path or not ("/WanpetContent/" in path or "/wanpet-content/" in path): return false
+		if not path is String or ".." in path or not ("/WanpetContent/" in path or "/wanpet-content/" in path):
+			push_warning("Pet frame rejected: cache path at frame %d" % i)
+			return null
 		var bytes := FileAccess.get_file_as_bytes(path)
-		if bytes.size() != manifest.artifacts[i].bytes or bytes.size() > 4194304: return false
+		if bytes.size() != manifest.artifacts[i].bytes or bytes.size() > 4194304:
+			push_warning("Pet frame rejected: expected %s bytes, read %d at frame %d" % [str(manifest.artifacts[i].bytes), bytes.size(), i])
+			return null
 		var hash := HashingContext.new()
 		hash.start(HashingContext.HASH_SHA256)
 		hash.update(bytes)
-		if hash.finish().hex_encode() != manifest.artifacts[i].sha256: return false
+		if hash.finish().hex_encode() != manifest.artifacts[i].sha256:
+			push_warning("Pet frame rejected: hash at frame %d" % i)
+			return null
 		var image := Image.new()
-		if image.load_png_from_buffer(bytes) != OK or image.get_width() != manifest.canvas.width or image.get_height() != manifest.canvas.height: return false
+		if image.load_png_from_buffer(bytes) != OK or image.get_width() != manifest.canvas.width or image.get_height() != manifest.canvas.height:
+			push_warning("Pet frame rejected: PNG dimensions or decoding at frame %d" % i)
+			return null
 		frames.add_frame("content", ImageTexture.create_from_image(image), float(manifest.frameDurationsMs[i]))
+	return frames
+
+func _play_frames(frames: SpriteFrames, manifest: Dictionary, display_width: float) -> void:
+	if dynamic.visible and dynamic_content == str(manifest.contentVersionId):
+		pet.sprite.visible = false
+		return
 	dynamic.sprite_frames = frames
-	dynamic.scale = Vector2.ONE * (128.0 / float(manifest.canvas.width))
+	dynamic.scale = Vector2.ONE * (display_width / float(manifest.canvas.width))
 	dynamic.offset = Vector2(float(manifest.canvas.width) * (0.5 - float(manifest.anchor.x)), float(manifest.canvas.height) * (0.5 - float(manifest.anchor.y)))
 	dynamic_content = manifest.contentVersionId
 	pet.sprite.visible = false
 	dynamic.visible = true
 	dynamic.play("content")
 	if reduced: dynamic.pause()
-	room.hint_changed.emit(str(manifest.get("label", "新的表达")))
-	return true
 
 func touch() -> void:
 	if not pet.available: return

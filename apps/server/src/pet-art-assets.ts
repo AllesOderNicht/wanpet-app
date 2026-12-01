@@ -1,3 +1,4 @@
+import { AccountObjects } from './account-objects';
 import type { Transaction } from './database';
 
 export const CALICO_APPEARANCE = 'calico-v1';
@@ -15,9 +16,9 @@ export async function imageAppearance(tx: Transaction, petId: string, speciesId?
   if (species === 'custom_pet') return null;
   return species === 'test_species' ? CALICO_APPEARANCE : 'species:' + species;
 }
-export async function individualPoster(tx: Transaction, petId: string, version: string) {
+export async function individualPoster(tx: Transaction, petId: string, version: string, objects: AccountObjects) {
   const edition = await tx.petArtEdition.findFirst({ where: { petId, appearanceVersionId: version } });
   if (!edition) return null;
-  const blob = await tx.petArtBlob.findFirstOrThrow({ where: { id: edition.posterId, accountId: edition.accountId }, select: { bytes: true } });
-  return Buffer.from(blob.bytes);
+  const blob = await tx.petArtBlob.findFirstOrThrow({ where: { id: edition.posterId, accountId: edition.accountId }, select: { objectKey: true } });
+  return objects.get(edition.accountId,blob.objectKey);
 }

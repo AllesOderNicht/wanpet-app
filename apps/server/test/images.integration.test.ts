@@ -196,7 +196,7 @@ test('private images, budget ledger, durable generation and postcards', async t 
       assert.equal(statuses.filter(s => s === 'completed').length, 1); assert.equal(calls, before + 1); assert.equal((await images.budget()).usedFen, config.images!.dailyBudgetFen);
       config.images!.dailyBudgetFen = budgetCeiling;
     });
-    await t.test('strict 10 percent branch, empty pool fallback and appearance-filtered shared reuse', async () => {
+    await t.test('strict 10 percent branch, empty pool fallback and appearance-filtered same-account reuse', async () => {
       const fixture = async (roll: number, speciesId = 'test_species') => db.$transaction(async tx => {
         const trip = await tx.trip.create({ data: { playerId: initial.player.id, configVersion: 'test', destinationId: 'test_forest', loadout: [], rewards: [], startedAt: new Date(Date.now() - 120000), returnAt: new Date(Date.now() - 60000), claimedAt: new Date(), claimResponse: {} } });
         return planPostcard(tx, { tripId: trip.id, accountId: identity.accountId, petId: initial.pet.id, speciesId, destination: 'fixture_' + identity.accountId, theme: 'test_postcard_forest' }, roll);
@@ -204,10 +204,10 @@ test('private images, budget ledger, durable generation and postcards', async t 
       const empty = await fixture(10); assert.equal(empty.status, 'fallback');
       const fresh = await fixture(9); assert.equal(fresh.status, 'queued');
       await wait(async () => (await db.imageJob.findUniqueOrThrow({ where: { id: fresh.id } })).status === 'completed');
-      const published = await db.mediaAsset.findUniqueOrThrow({ where: { id: fresh.id } }); assert.equal(published.accountId, null); assert.equal(published.style, POSTCARD_STYLE);
+      const published = await db.mediaAsset.findUniqueOrThrow({ where: { id: fresh.id } }); assert.equal(published.accountId, identity.accountId); assert.equal(published.style, POSTCARD_STYLE);
       const reused = await fixture(99); assert.equal(reused.imageId, published.id); assert.equal(reused.status, 'completed');
       assert.equal((await fixture(99, 'orange_cat')).status, 'fallback');
-      assert.equal((await http(`media/${published.id}/content`, undefined, other.accessToken)).status, 200);
+      assert.equal((await http(`media/${published.id}/content`, undefined, other.accessToken)).status, 404);
       const before = calls; await images.tick(); assert.equal(calls, before);
     });
     for (const outcome of ['charged', 'released'] as const) {

@@ -28,7 +28,7 @@ export class ImportantMemoryService {
   async list(identity: Identity, petId: string, query = '', includeLegacy = false) {
     return this.game.db.$transaction(async tx => {
       await this.companion.owned(tx, identity.accountId, petId);
-      const items = await tx.memoryEntry.findMany({ where: { accountId: identity.accountId, status: { in: includeLegacy ? ['active', 'legacy_unverified'] : ['active'] }, OR: [{ scope: 'user' }, { petId }], ...(query ? { text: { contains: query.slice(0, 200), mode: 'insensitive' } } : {}) }, orderBy: { updatedAt: 'desc' }, take: 100 });
+      const items = await tx.memoryEntry.findMany({ where: { accountId: identity.accountId, status: { in: includeLegacy ? ['active', 'legacy_unverified'] : ['active'] }, OR: [{ scope: 'user' }, { petId }], ...(query ? { text: { contains: query.slice(0, 200) } } : {}) }, orderBy: { updatedAt: 'desc' }, take: 100 });
       return { items: items.map((m): ImportantMemoryView => ({ id: m.id, scope: m.scope as ImportantMemoryView['scope'], kind: m.kind as ImportantMemoryView['kind'], canonicalKey: m.canonicalKey, text: m.text, revision: m.revision, sourceTurnId: m.sourceTurnId, sourceEventId: m.sourceEventId, updatedAt: m.updatedAt.toISOString(), verification: m.status as ImportantMemoryView['verification'] })), relations: await readRelations(tx, identity.accountId, petId), cursor: await this.cursor(identity.accountId, tx), status: 'ready' as const };
     }, { isolationLevel: 'RepeatableRead' });
   }

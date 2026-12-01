@@ -20,7 +20,7 @@
     "godot:check": "node scripts/godot.mjs check",
     "godot:build": "node scripts/godot.mjs export",
     "dev:server": "npm run build -w @wanpet/contracts && npm run dev -w @wanpet/server",
-    "dev:server:godot": "npm run build:backend && node --env-file=.env --env-file=.env.godot apps/server/dist/main.js",
+    "dev:server:godot": "npm run build:backend && node --env-file=.env apps/server/dist/main.js",
     "build": "npm run build:backend && npm run mobile:prepare-game && npm run mobile:bundle",
     "mobile:bundle": "node scripts/bundle-rn.mjs",
     "build:backend": "npm run build -w @wanpet/contracts && npm run build -w @wanpet/server",

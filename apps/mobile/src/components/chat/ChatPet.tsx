@@ -58,19 +58,24 @@ export function ChatPet({session, expression, active = true}: {session: Session;
   const key = expression?.key ?? 'calm', frames = expression?.frames;
   const frameIds = frames?.map(item => item.id).join(',') ?? '', durations = expression?.frameDurationsMs.join(',') ?? '';
   const fallback = useMemo(() => builtin(identity, 'calm'), [identity]);
+  const personal = session.state?.appearance;
   const requested = useMemo<Face>(() => {
+    if (personal) {
+      const art = personal.expressions?.[key] ?? personal;
+      return {id: art.gifPath, identity, custom:false, art:{gif:session.personalArtSource(art.gifPath),poster:session.personalArtSource(art.posterPath)}};
+    }
     if (!frames?.length) return builtin(identity, key);
     // Stored custom faces can have the same key as a packaged GIF; their frame IDs own this presentation.
     return {id: `${identity}:remote:${expression!.id}:${frameIds}:${durations}`, identity, custom: true,
       frames: frames.map(item => session.imageSource(item.id, false)), durations: expression!.frameDurationsMs, loaded: new Set(), failed: false};
-  }, [session, identity, expression?.id, key, frameIds, durations]);
+  }, [session, identity, personal, expression?.id, key, frameIds, durations]);
   const [ready, setReady] = useState<Face>(() => requested.custom ? fallback : requested);
   const latest = useRef(requested); latest.current = requested;
   useEffect(() => { if (!requested.custom) setReady(requested); }, [requested]);
   const displayed = requested.custom ? (ready.identity === identity ? ready : fallback) : requested;
   const faces = requested.custom && requested !== displayed ? [displayed, requested] : [displayed];
   return <View pointerEvents="none" accessible={false} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden style={styles.anchor}>
-    {faces.map(face => face.custom
+    {(!session.state?.lifetime || session.state.lifetime.origin !== 'birth' || personal) && faces.map(face => face.custom
       ? <RemoteFrames key={face.id} face={face} shown={face === displayed} animate={animate}
           ready={loaded => { if (latest.current === loaded) setReady(loaded); }}/>
       : <BuiltinImage key={face.id} art={face.art} animate={animate}/>)}

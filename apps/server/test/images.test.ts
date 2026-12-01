@@ -48,7 +48,7 @@ test('Seedream adapter requests exactly one image and bounds its result destinat
   await assert.rejects(uncertain.generate({ prompt: '猫', references: [], signal: AbortSignal.timeout(1000) }), (e: unknown) => e instanceof ImageProviderError && !e.noCharge);
 });
 test('a provider key alone cannot enable unpriced image generation', () => {
-  const env = { NODE_ENV: 'test', DATABASE_URL: 'postgresql://localhost/wanpet_test', CLIENT_ORIGIN: 'http://localhost:5173', SEEDREAM_API_KEY: 'synthetic' };
+  const env = { NODE_ENV: 'test', DATABASE_URL: 'mysql://localhost/wanpet_test', CLIENT_ORIGIN: 'http://localhost:5173', SEEDREAM_API_KEY: 'synthetic' };
   assert.throws(() => loadConfig(env), /PRICE/);
   assert.throws(() => loadConfig({ ...env, SEEDREAM_MODEL: 'doubao-seedream-5-0-pro-260628', SEEDREAM_UNIT_PRICE_FEN: '12' }), /SEEDREAM_MODEL/);
   assert.throws(() => loadConfig({ ...env, SEEDREAM_MODEL: 'doubao-seedream-test' }), /PRICE/);
@@ -63,7 +63,7 @@ test('visual follow-up facts are excluded even when explicitly requested as memo
   assert.equal(mayRemember('我喜欢在清晨散步'), true);
 });
 test('locked Flash adapter uses its supported single-image parameters', async () => {
-  const config = loadConfig({NODE_ENV:'test',DATABASE_URL:'postgresql://localhost/wanpet_test',CLIENT_ORIGIN:'http://localhost:5173',SEEDREAM_API_KEY:'synthetic',SEEDREAM_UNIT_PRICE_FEN:'12'}).images!;
+  const config = loadConfig({NODE_ENV:'test',DATABASE_URL:'mysql://localhost/wanpet_test',CLIENT_ORIGIN:'http://localhost:5173',SEEDREAM_API_KEY:'synthetic',SEEDREAM_UNIT_PRICE_FEN:'12'}).images!;
   const provider = new SeedreamProvider(config, (async (_url, init) => {
     const body = JSON.parse(String(init?.body));
     assert.equal(body.model, 'doubao-seedream-5-0-flash-260915'); assert.equal(body.size, '2K');
@@ -91,7 +91,7 @@ test('image jobs lock a valid canvas before generation and explicit user ratios 
   assert.equal(validImageSize({ width: 8400, height: 550 }), false);
 });
 test('Flash sends locked dimensions and rejects invalid sizes before any provider request', async () => {
-  const config = loadConfig({NODE_ENV:'test',DATABASE_URL:'postgresql://localhost/wanpet_test',CLIENT_ORIGIN:'http://localhost:5173',SEEDREAM_API_KEY:'synthetic',SEEDREAM_UNIT_PRICE_FEN:'12'}).images!;
+  const config = loadConfig({NODE_ENV:'test',DATABASE_URL:'mysql://localhost/wanpet_test',CLIENT_ORIGIN:'http://localhost:5173',SEEDREAM_API_KEY:'synthetic',SEEDREAM_UNIT_PRICE_FEN:'12'}).images!;
   let calls = 0;
   const provider = new SeedreamProvider(config, (async (_url, init) => {
     calls++; assert.equal(JSON.parse(String(init?.body)).size, '2368x1776');

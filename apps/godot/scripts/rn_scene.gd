@@ -68,6 +68,9 @@ func dispatch(raw: String) -> bool:
 				RenderingServer.frame_post_draw.connect(_room_frame_drawn)
 		"stroke":
 			if rooms.has(surface): rooms[surface].life.touch()
+		"appearance":
+			if not input.get("manifest") is Dictionary or not input.get("paths") is Array or not rooms.has(surface): return false
+			return rooms[surface].life.apply_appearance(input.manifest, input.paths, int(input.get("month", 1)))
 		"content":
 			if not input.get("manifest") is Dictionary or not input.get("paths") is Array or not rooms.has(surface): return false
 			return rooms[surface].life.apply_content(input.manifest, input.paths)

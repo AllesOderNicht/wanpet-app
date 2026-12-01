@@ -143,3 +143,8 @@ __pycache__/
 /apps/client/.impeccable/**/*.png
 /docs/**/*.png
 /docs/**/*.mp4
+!/docs/previews/pet-life/ios-*.png
+!/docs/previews/pet-life/android-*.png
+!/docs/previews/pet-life-art/comparison.png
+!/docs/previews/pet-life/overview.png
+!/docs/previews/pet-life-art/flare/*.png

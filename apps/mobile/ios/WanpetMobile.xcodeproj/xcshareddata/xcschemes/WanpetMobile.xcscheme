@@ -32,9 +32,9 @@
             skipped = "NO">
             <BuildableReference
                BuildableIdentifier = "primary"
-               BlueprintIdentifier = "00E356ED1AD99517003FC87E"
-               BuildableName = "WanpetMobileTests.xctest"
-               BlueprintName = "WanpetMobileTests"
+               BlueprintIdentifier = "A55000000000000000000004"
+               BuildableName = "WanpetUITests.xctest"
+               BlueprintName = "WanpetUITests"
                ReferencedContainer = "container:WanpetMobile.xcodeproj">
             </BuildableReference>
          </TestableReference>

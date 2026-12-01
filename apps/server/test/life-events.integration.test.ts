@@ -249,7 +249,7 @@ test('Jev → original cards → distinct owner or autonomous outcomes survive r
   } finally { await db.$disconnect(); }
 });
 
-test('the next thunderstorm retrieves only the lived branch for each household over HTTP and PostgreSQL', { timeout: 30000 }, async () => {
+test('the next thunderstorm retrieves only the lived branch for each household over HTTP and MySQL', { timeout: 30000 }, async () => {
   const config = loadConfig({ NODE_ENV: 'test', CLIENT_ORIGIN: 'http://localhost', PORT: '0', DATABASE_URL: url });
   const app = await createApp(config);
   try {

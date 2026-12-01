@@ -228,3 +228,14 @@ test('late native startup can replace the visible timeout with a genuinely drawn
   expect(settled).toHaveBeenCalledTimes(1);
  }finally{if(tree)await act(async()=>tree.unmount());jest.useRealTimers();}
 });
+
+test('a personalized home keeps the owned poster on screen when the native renderer cannot start',async()=>{
+ (startEngine as jest.Mock).mockRejectedValueOnce('native renderer unavailable');
+ const poster={uri:'https://example.test/private/pet/poster'};
+ let tree!:Renderer.ReactTestRenderer;
+ await act(async()=>{tree=Renderer.create(<GameSurface resourcePath="/bundle" surface="interior" active available automatic reduced poster={poster} onEvent={()=>{}}/>);});
+ const still=tree.root.findAll(node=>node.props.accessibilityLabel==='宠物当前的静态形象')[0];
+ expect(still.props.source).toEqual(poster);
+ expect(JSON.stringify(tree.toJSON())).not.toContain('请重新启动应用');
+ await act(async()=>tree.unmount());
+});

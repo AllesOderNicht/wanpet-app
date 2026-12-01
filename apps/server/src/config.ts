@@ -2,6 +2,7 @@ import { resolve } from 'node:path';
 import { CHARACTER_REFERENCE } from './paths';
 export interface Config {
   lifetimeRollout?: { birthPercent: number; legacyPercent: number; generateArt: boolean };
+  cos?: { bucket: string; region: string; secretId: string; secretKey: string };
   databaseUrl: string;
   port: number;
   host: string;
@@ -23,7 +24,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   if (!['development', 'test', 'production'].includes(mode ?? '')) throw new Error('NODE_ENV must be development, test or production');
   let url: URL;
   try { url = new URL(env.DATABASE_URL ?? ''); } catch { throw new Error('DATABASE_URL is required'); }
-  if (!['postgres:', 'postgresql:'].includes(url.protocol) || !url.hostname || url.pathname === '/') throw new Error('Invalid DATABASE_URL');
+  if (url.protocol !== 'mysql:' || !url.hostname || url.pathname === '/') throw new Error('Invalid DATABASE_URL');
   const port = Number(env.PORT ?? 3100);
   if (!Number.isInteger(port) || port < 0 || port > 65535 || (port === 0 && mode !== 'test')) throw new Error('Invalid PORT');
   const host = env.HOST ?? '127.0.0.1';
@@ -123,5 +124,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const generationDailyBudgetFen = Number(env.PET_CONTENT_DAILY_BUDGET_FEN ?? 0);
   if (!Number.isSafeInteger(generationDailyBudgetFen) || generationDailyBudgetFen < 0 || generationDailyBudgetFen > 100000) throw new Error('Invalid PET_CONTENT_DAILY_BUDGET_FEN');
   if (env.PET_WEATHER_ENABLED && !['true', 'false'].includes(env.PET_WEATHER_ENABLED)) throw new Error('Invalid PET_WEATHER_ENABLED');
-  return { teamoArt, lifetimeRollout, ...(petArt ? { petArt } : {}), companion: { weather: env.PET_WEATHER_ENABLED === 'true', generationDailyBudgetFen }, databaseUrl: url.toString(), port, host, origins, mode: mode as Config['mode'], mediaRoot: resolve(env.PET_MEDIA_DIR ?? '.data/pet-images'), ...(eventAuthor ? { eventAuthor } : {}), ...(images ? { images } : {}), ...(jev ? { jev } : {}), ...(chat ? { chat } : {}), ...(memory ? { memory } : {}), ...(speech ? { speech } : {}) };
+  const cos = env.COS_BUCKET && env.COS_REGION && env.COS_SECRET_ID && env.COS_SECRET_KEY
+    ? { bucket: env.COS_BUCKET, region: env.COS_REGION, secretId: env.COS_SECRET_ID, secretKey: env.COS_SECRET_KEY } : undefined;
+  if (!cos && (mode !== 'test' || env.COS_BUCKET || env.COS_REGION || env.COS_SECRET_ID || env.COS_SECRET_KEY)) throw new Error('Complete COS configuration required');
+  return { cos, teamoArt, lifetimeRollout, ...(petArt ? { petArt } : {}), companion: { weather: env.PET_WEATHER_ENABLED === 'true', generationDailyBudgetFen }, databaseUrl: url.toString(), port, host, origins, mode: mode as Config['mode'], mediaRoot: resolve(env.PET_MEDIA_DIR ?? '.data/pet-images'), ...(eventAuthor ? { eventAuthor } : {}), ...(images ? { images } : {}), ...(jev ? { jev } : {}), ...(chat ? { chat } : {}), ...(memory ? { memory } : {}), ...(speech ? { speech } : {}) };
 }

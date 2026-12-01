@@ -42,7 +42,7 @@ function onlyFinishedPreviousAction(before: PetState, after: PetState) {
 
 export class CompanionService {
   constructor(readonly game: GameService, readonly environment: EnvironmentService, readonly jev: JevDecisions, private utterancesEnabled = false, private eventsEnabled = true) {}
-  async lock(tx: Transaction, accountId: string) { await tx.$queryRaw`SELECT id FROM "Account" WHERE id=${accountId}::uuid FOR UPDATE`; }
+  async lock(tx: Transaction, accountId: string) { await tx.$queryRaw`SELECT id FROM \`Account\` WHERE id=${accountId} FOR UPDATE`; }
   async owned(tx: Transaction, accountId: string, petId: string) {
     const pet = await tx.pet.findFirst({ where: { id: petId, player: { accountId } }, include: { profile: true, life: true, player: true } });
     if (!pet) throw new ApiError(404, 'PET_NOT_FOUND', 'Pet was not found');

@@ -269,7 +269,7 @@ test('late monthly settlement uses the last known temperament at each boundary, 
       await db.petLifetime.update({ where:{petId:person.petId}, data:{nextAt:new Date('2026-06-01T00:00:00Z')} });
     }
     at = new Date('2026-03-05T10:00:00Z');
-    await set(seen,.4); await set(seen,.6); // Both writes have the same PostgreSQL effective millisecond.
+    await set(seen,.4); await set(seen,.6); // Both writes have the same MySQL effective millisecond.
     await set(blank,.2);
     await set(seen,.6,'后来换的名字');
     assert.equal(await db.petTemperamentSnapshot.count({where:{petId:seen.petId}}),3);

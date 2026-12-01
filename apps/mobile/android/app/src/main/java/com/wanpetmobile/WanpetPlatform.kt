@@ -47,9 +47,16 @@ class WanpetPlatform(private val context: ReactApplicationContext) : ReactContex
   }
   @ReactMethod
   fun startChatStream(connectionId: String, turnId: String, token: String, after: Double, promise: Promise) {
+    startStream(connectionId, turnId, token, after, false, promise)
+  }
+  @ReactMethod
+  fun startLifeEventStream(connectionId: String, petId: String, token: String, promise: Promise) {
+    startStream(connectionId, petId, token, 0.0, true, promise)
+  }
+  private fun startStream(connectionId: String, resourceId: String, token: String, after: Double, lifeEvents: Boolean, promise: Promise) {
     try {
       val base = getConstants()["apiBaseURL"] as String
-      chatStreams.start(connectionId, base, turnId, token, after) { event ->
+      chatStreams.start(connectionId, base, resourceId, token, after, lifeEvents) { event ->
         if (context.hasActiveReactInstance()) context.getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java).emit("WanpetChatStream", Arguments.makeNativeMap(event))
       }
       promise.resolve(null)
@@ -144,8 +151,18 @@ class WanpetPlatform(private val context: ReactApplicationContext) : ReactContex
     require(Regex("^[a-f0-9-]{36}$").matches(accountId)&&Regex("^[a-f0-9-]{36}$").matches(version)&&Regex("^[a-f0-9]{64}$").matches(hash)&&bytes in 1..4194304)
     val data=http.asset(url,token,bytes)
     val actual=MessageDigest.getInstance("SHA-256").digest(data).joinToString(""){"%02x".format(it.toInt() and 255)};require(actual==hash)
-    val root=File(context.noBackupFilesDir,"wanpet-content/$accountId/$version");check(root.isDirectory||root.mkdirs());val target=AtomicFile(File(root,"$hash.png"));val output=target.startWrite()
-    try{output.write(data);target.finishWrite(output)}catch(error:Exception){target.failWrite(output);throw error};promise.resolve(target.baseFile.absolutePath)
+    // Godot's Android StorageScope accepts filesDir/cacheDir for application filesystem access.
+    // noBackupFilesDir is a sibling of filesDir and the Godot reader rejects it on scoped-storage devices.
+    val relative = "wanpet-content/$accountId/$version"
+    val root = File(context.filesDir, relative)
+    check(root.isDirectory || root.mkdirs())
+    val target = AtomicFile(File(root, "$hash.png"))
+    val output = target.startWrite()
+    try { output.write(data); target.finishWrite(output) }
+    catch (error: Exception) { target.failWrite(output); throw error }
+    // Replace the matching pre-migration cache only after the verified replacement is durable.
+    File(File(context.noBackupFilesDir, relative), "$hash.png").delete()
+    promise.resolve(target.baseFile.absolutePath)
   }catch(error:Exception){promise.reject("ASSET_DOWNLOAD_FAILED","Cannot verify asset")}}}
   private fun file(key:String):AtomicFile {
     val root=File(context.noBackupFilesDir,"wanpet-journal");check(root.isDirectory || root.mkdirs())

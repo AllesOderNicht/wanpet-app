@@ -6,12 +6,12 @@ export const POSTCARD_STYLE = 'watercolor-calico-v1';
 
 /** Caller holds the account lock. Cancelling delivery does not confirm or refund a provider charge. */
 export async function cancelInterruptedPostcards(tx: Transaction, where: Prisma.ImageJobWhereInput) {
-  const jobs = await tx.imageJob.updateManyAndReturn({
+  const jobs = await tx.imageJob.findMany({
     where: { ...where, origin: 'postcard' },
-    data: { status: 'cancelled', error: 'TRIP_INTERRUPTED', imageId: null, resultUrl: null },
     select: { id: true, attempt: true },
   });
   if (!jobs.length) return;
+  await tx.imageJob.updateMany({ where: { id: { in: jobs.map(job => job.id) } }, data: { status: 'cancelled', error: 'TRIP_INTERRUPTED', imageId: null, resultUrl: null } });
   await tx.imageCharge.updateMany({
     where: { status: 'reserved', OR: jobs.map(({ id, attempt }) => ({ jobId: id, attempt })) },
     data: { status: 'uncertain' },
@@ -21,7 +21,7 @@ export async function cancelInterruptedPostcards(tx: Transaction, where: Prisma.
 export async function planPostcard(tx: Transaction, input: { tripId: string; accountId: string; petId: string; speciesId: string; destination: string; theme: string }, roll = randomInt(100), generationEnabled = true) {
   const appearance = await imageAppearance(tx, input.petId, input.speciesId);
   const fresh = roll < 10 && generationEnabled;
-  const image = fresh || !appearance ? null : await tx.mediaAsset.findFirst({ where: { kind: 'postcard', deletedAt: null, accountId: appearance.startsWith('individual:') ? input.accountId : null, destination: input.destination, appearance, theme: input.theme, style: POSTCARD_STYLE }, orderBy: { createdAt: 'desc' } });
+  const image = fresh || !appearance ? null : await tx.mediaAsset.findFirst({ where: { kind: 'postcard', deletedAt: null, accountId: input.accountId, destination: input.destination, appearance, theme: input.theme, style: POSTCARD_STYLE }, orderBy: { createdAt: 'desc' } });
   const scenery = input.theme === 'test_postcard_stream' ? '林间溪流' : input.theme === 'test_postcard_meadow' ? '森林边的草地' : '森林小径';
   return tx.imageJob.create({ data: { accountId: input.accountId, petId: input.petId, tripId: input.tripId, origin: 'postcard',
     destination: input.destination, theme: input.theme, appearance, style: POSTCARD_STYLE,

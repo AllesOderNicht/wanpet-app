@@ -26,7 +26,7 @@ Jev 可选择主动提问、独白或内心 OS，由配置中的聊天模型结�
 
 ## Evidence on Hand
 
-当前原生界面与架构见 [移动端设计规范](apps/mobile/DESIGN.md)和 [RN 迁移记录](docs/rn-migration.md)；持续生活、记忆与动态表达的范围和证据见 [重构实现记录](docs/refactor-2026-10-30/README.md)。旅行事务见 [旅行后端记录](docs/travel-backend.md)，美术资源来源见 [资源清单](assets/manifest.json)。
+当前原生界面与架构见 [移动端设计规范](apps/mobile/DESIGN.md)和 [RN 迁移记录](docs/rn-migration.md)；持续生活、记忆与动态表达的范围和证据见 [当前陪伴与旅行规则](docs/companion-refactor-20261105.md)。旅行事务见 [旅行后端记录](docs/travel-backend.md)，美术资源来源见 [资源清单](assets/manifest.json)。
 
 截至 2026-10-31，[主动表达记录](docs/pet-utterances.md)列出的代码、自动化测试和构建已完成；原生视觉、点击、读屏、真机与真实模型验收仍待完成，本轮没有线上迁移、部署或发布。其他功能的模拟器与真机证据以对应记录为准。
 

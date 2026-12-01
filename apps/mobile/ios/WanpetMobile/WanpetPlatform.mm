@@ -10,6 +10,24 @@
 #import <UIKit/UIKit.h>
 #import <Photos/Photos.h>
 #import <ImageIO/ImageIO.h>
+#import <TargetConditionals.h>
+#if DEBUG && TARGET_OS_SIMULATOR
+#import <React/RCTHTTPRequestHandler.h>
+
+static BOOL WPDirectLoopback(NSURL *url) {
+  return [NSProcessInfo.processInfo.arguments containsObject:@"--wanpet-direct-loopback"] &&
+      [url.scheme isEqualToString:@"http"] &&
+      ([url.host isEqualToString:@"127.0.0.1"] || [url.host isEqualToString:@"localhost"]);
+}
+#endif
+
+static NSURLSessionConfiguration *WPEphemeralNetworkConfiguration(NSURL *url) {
+  NSURLSessionConfiguration *config = [NSURLSessionConfiguration ephemeralSessionConfiguration];
+#if DEBUG && TARGET_OS_SIMULATOR
+  if (WPDirectLoopback(url)) config.connectionProxyDictionary = @{};
+#endif
+  return config;
+}
 
 @interface WPRequest : NSObject <NSURLSessionDataDelegate>
 @property(nonatomic,strong) NSURLSession *session;
@@ -72,6 +90,7 @@
 
 @interface WanpetPlatform : RCTEventEmitter <CLLocationManagerDelegate>
 @property(nonatomic,strong) NSMutableDictionary<NSString *,WPChatStream *> *chatStreams;
+@property(nonatomic,copy) NSString *lifeEventConnectionId;
 @property(nonatomic,strong) WPChatTimingLog *chatTiming;
 @property(nonatomic,strong) NSOperationQueue *chatOperations;
 @property(nonatomic,strong) dispatch_queue_t chatQueue;
@@ -90,6 +109,29 @@
 @property(nonatomic,copy) NSString *audioMode;
 @property(nonatomic,assign) AVAudioSessionCategoryOptions audioOptions;
 @end
+#if DEBUG && TARGET_OS_SIMULATOR
+@interface WanpetPlatform (ObservationProxy)
+@end
+
+@implementation WanpetPlatform (ObservationProxy)
++ (void)load {
+  NSString *base = [NSBundle.mainBundle objectForInfoDictionaryKey:@"WanpetAPIBaseURL"];
+  if (!WPDirectLoopback([NSURL URLWithString:base ?: @""])) return;
+  RCTSetCustomNSURLSessionConfigurationProvider(^NSURLSessionConfiguration *{
+    NSURLSessionConfiguration *config = [NSURLSessionConfiguration defaultSessionConfiguration];
+    config.connectionProxyDictionary = @{};
+    if ([NSBundle.mainBundle objectForInfoDictionaryKey:@"ReactNetworkForceWifiOnly"]) {
+      config.allowsCellularAccess = ![[NSBundle.mainBundle objectForInfoDictionaryKey:@"ReactNetworkForceWifiOnly"] boolValue];
+    }
+    config.HTTPShouldSetCookies = YES;
+    config.HTTPCookieAcceptPolicy = NSHTTPCookieAcceptPolicyAlways;
+    config.HTTPCookieStorage = NSHTTPCookieStorage.sharedHTTPCookieStorage;
+    return config;
+  });
+}
+@end
+#endif
+
 @implementation WanpetPlatform
 RCT_EXPORT_MODULE();
 static char WPChatQueueKey;
@@ -119,6 +161,12 @@ static char WPChatQueueKey;
   [super invalidate];
 }
 RCT_REMAP_METHOD(startChatStream, startChatStreamId:(NSString *)connectionId turnId:(NSString *)turnId token:(NSString *)token after:(nonnull NSNumber *)after resolve:(RCTPromiseResolveBlock)resolve reject:(RCTPromiseRejectBlock)reject) {
+  [self startStream:connectionId resourceId:turnId token:token after:after lifeEvents:NO resolve:resolve reject:reject];
+}
+RCT_REMAP_METHOD(startLifeEventStream, startLifeEventStreamId:(NSString *)connectionId petId:(NSString *)petId token:(NSString *)token resolve:(RCTPromiseResolveBlock)resolve reject:(RCTPromiseRejectBlock)reject) {
+  [self startStream:connectionId resourceId:petId token:token after:@0 lifeEvents:YES resolve:resolve reject:reject];
+}
+- (void)startStream:(NSString *)connectionId resourceId:(NSString *)turnId token:(NSString *)token after:(NSNumber *)after lifeEvents:(BOOL)lifeEvents resolve:(RCTPromiseResolveBlock)resolve reject:(RCTPromiseRejectBlock)reject {
   if(!connectionId||!turnId||!token||![after isKindOfClass:NSNumber.class]){reject(@"INVALID_INPUT",@"Invalid chat stream",nil);return;}
   dispatch_async(self.chatQueue,^{
     NSRegularExpression *key=[NSRegularExpression regularExpressionWithPattern:@"^[A-Za-z0-9_-]{16,128}$" options:0 error:nil];
@@ -136,16 +184,18 @@ RCT_REMAP_METHOD(startChatStream, startChatStreamId:(NSString *)connectionId tur
     if(!allowed||!parts.host.length||parts.user||parts.password||parts.query||parts.fragment||!parts.URL){reject(@"INVALID_ENDPOINT",@"Invalid chat endpoint",nil);return;}
     if(self.chatInvalidated){reject(@"SSE_UNAVAILABLE",@"Chat stream unavailable",nil);return;}
     if(!self.chatForeground){reject(@"STREAM_BACKGROUND",@"Open app to stream chat",nil);return;}
-    if(self.chatStreams.count>=4){reject(@"STREAM_LIMIT",@"Too many chat streams",nil);return;}
-    NSString *url=[[base stringByTrimmingCharactersInSet:[NSCharacterSet characterSetWithCharactersInString:@"/"]] stringByAppendingFormat:@"/me/pet/chat/%@/stream",turnId];
+    NSUInteger chats=self.chatStreams.count-(self.lifeEventConnectionId ? 1 : 0);
+    if((lifeEvents && self.lifeEventConnectionId)||(!lifeEvents && chats>=4)){reject(@"STREAM_LIMIT",@"Too many streams",nil);return;}
+    NSString *url=[[base stringByTrimmingCharactersInSet:[NSCharacterSet characterSetWithCharactersInString:@"/"]] stringByAppendingFormat:(lifeEvents ? @"/me/pets/%@/events/stream" : @"/me/pet/chat/%@/stream"),turnId];
     NSMutableURLRequest *request=[NSMutableURLRequest requestWithURL:[NSURL URLWithString:url]];
     request.allHTTPHeaderFields=@{@"Authorization":[@"Bearer " stringByAppendingString:token],@"Accept":@"text/event-stream",@"Cache-Control":@"no-cache",@"Accept-Encoding":@"identity"};
     if(cursor>0)[request setValue:[NSString stringWithFormat:@"%.0f",cursor] forHTTPHeaderField:@"Last-Event-ID"];
-    NSURLSessionConfiguration *config=[NSURLSessionConfiguration ephemeralSessionConfiguration];config.timeoutIntervalForRequest=45;config.HTTPShouldSetCookies=NO;config.URLCredentialStorage=nil;config.URLCache=nil;
+    NSURLSessionConfiguration *config=WPEphemeralNetworkConfiguration(request.URL);config.timeoutIntervalForRequest=45;config.HTTPShouldSetCookies=NO;config.URLCredentialStorage=nil;config.URLCache=nil;
     __weak WanpetPlatform *weakSelf=self;
     WPChatStream *stream=[[WPChatStream alloc] initWithId:connectionId trace:WPChatStreamTrace(turnId) request:request configuration:config queue:self.chatOperations headerTimeout:12 idleTimeout:45 diagnostic:^(NSDictionary *metadata){
-      [weakSelf.chatTiming record:metadata completion:nil];
-    } emit:^(NSDictionary *event){WanpetPlatform *s=weakSelf;if(s&&!s.chatInvalidated)[s sendEventWithName:@"WanpetChatStream" body:event];} complete:^{[weakSelf.chatStreams removeObjectForKey:connectionId];}];
+      if(!lifeEvents)[weakSelf.chatTiming record:metadata completion:nil];
+    } emit:^(NSDictionary *event){WanpetPlatform *s=weakSelf;if(s&&!s.chatInvalidated)[s sendEventWithName:@"WanpetChatStream" body:event];} complete:^{[weakSelf.chatStreams removeObjectForKey:connectionId];if([weakSelf.lifeEventConnectionId isEqualToString:connectionId])weakSelf.lifeEventConnectionId=nil;}];
+    if(lifeEvents)self.lifeEventConnectionId=connectionId;
     self.chatStreams[connectionId]=stream;[stream start];resolve(nil);
   });
 }
@@ -205,7 +255,7 @@ RCT_REMAP_METHOD(saveImage, saveImageId:(NSString *)imageId token:(NSString *)to
   NSString *url=[[base stringByTrimmingCharactersInSet:[NSCharacterSet characterSetWithCharactersInString:@"/"]] stringByAppendingFormat:@"/me/media/%@/content?preview=0",imageId];
   void (^download)(void)=^{
     NSMutableURLRequest *request=[NSMutableURLRequest requestWithURL:[NSURL URLWithString:url]];request.allHTTPHeaderFields=@{@"Authorization":[@"Bearer " stringByAppendingString:token]};
-    NSURLSessionConfiguration *config=[NSURLSessionConfiguration ephemeralSessionConfiguration];config.timeoutIntervalForRequest=20;config.timeoutIntervalForResource=20;config.HTTPShouldSetCookies=NO;config.URLCredentialStorage=nil;config.URLCache=nil;
+    NSURLSessionConfiguration *config=WPEphemeralNetworkConfiguration(request.URL);config.timeoutIntervalForRequest=20;config.timeoutIntervalForResource=20;config.HTTPShouldSetCookies=NO;config.URLCredentialStorage=nil;config.URLCache=nil;
     WPRequest *delegate=[WPRequest new];delegate.resolve=resolve;delegate.reject=reject;delegate.data=[NSMutableData new];delegate.savePhoto=YES;
     delegate.session=[NSURLSession sessionWithConfiguration:config delegate:delegate delegateQueue:nil];[[delegate.session dataTaskWithRequest:request] resume];
   };
@@ -227,7 +277,7 @@ RCT_REMAP_METHOD(cacheAsset, cacheAssetURL:(NSString *)url token:(NSString *)tok
   NSURL *root=[[[[NSFileManager defaultManager] URLsForDirectory:NSCachesDirectory inDomains:NSUserDomainMask].firstObject URLByAppendingPathComponent:@"WanpetContent"] URLByAppendingPathComponent:[NSString stringWithFormat:@"%@/%@",accountId,version]];
   NSError *error=nil;if(![[NSFileManager defaultManager] createDirectoryAtURL:root withIntermediateDirectories:YES attributes:nil error:&error]){reject(@"STORAGE",@"Cannot cache asset",nil);return;}
   NSMutableURLRequest *request=[NSMutableURLRequest requestWithURL:parts.URL];request.allHTTPHeaderFields=@{@"Authorization":[@"Bearer " stringByAppendingString:token]};
-  NSURLSessionConfiguration *config=[NSURLSessionConfiguration ephemeralSessionConfiguration];config.timeoutIntervalForResource=20;config.HTTPShouldSetCookies=NO;config.URLCredentialStorage=nil;config.URLCache=nil;
+  NSURLSessionConfiguration *config=WPEphemeralNetworkConfiguration(request.URL);config.timeoutIntervalForResource=20;config.HTTPShouldSetCookies=NO;config.URLCredentialStorage=nil;config.URLCache=nil;
   WPRequest *delegate=[WPRequest new];delegate.resolve=resolve;delegate.reject=reject;delegate.data=[NSMutableData new];delegate.assetFile=[root URLByAppendingPathComponent:[hash stringByAppendingString:@".png"]];delegate.assetHash=hash;delegate.assetBytes=bytes.integerValue;
   delegate.session=[NSURLSession sessionWithConfiguration:config delegate:delegate delegateQueue:nil];[[delegate.session dataTaskWithRequest:request] resume];
 }
@@ -332,7 +382,7 @@ RCT_REMAP_METHOD(request, requestURL:(NSString *)url method:(NSString *)method h
   NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:parts.URL];
   request.HTTPMethod = method; request.allHTTPHeaderFields = headers;
   if (body) request.HTTPBody = [body dataUsingEncoding:NSUTF8StringEncoding];
-  NSURLSessionConfiguration *config = [NSURLSessionConfiguration ephemeralSessionConfiguration];
+  NSURLSessionConfiguration *config = WPEphemeralNetworkConfiguration(request.URL);
   config.timeoutIntervalForRequest = 12; config.timeoutIntervalForResource = 12;
   config.HTTPShouldSetCookies = NO; config.URLCredentialStorage = nil; config.URLCache = nil;
   WPRequest *delegate = [WPRequest new]; delegate.resolve=resolve; delegate.reject=reject; delegate.data=[NSMutableData new];

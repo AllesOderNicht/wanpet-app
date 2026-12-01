@@ -106,7 +106,7 @@ test('SSE errors before headers remain HTTP errors; subsequent errors are saniti
   const streams = new ChatStreams(timing), initial = new Response();
   await assert.rejects(streams.open('s', initial.raw, async () => { throw new ApiError(404, 'CHAT_NOT_FOUND', 'missing'); }));
   assert.equal(initial.headersSent, false); assert.deepEqual(initial.frames, []);
-  for (const error of [new ApiError(401, 'UNAUTHENTICATED', 'private message'), new Error('postgresql://do-not-serialize')]) {
+  for (const error of [new ApiError(401, 'UNAUTHENTICATED', 'private message'), new Error('mysql://do-not-serialize')]) {
     const response = new Response(); let reads = 0;
     await streams.open('s', response.raw, async () => { if (reads++) throw error; return state(); });
     const frames = response.frames.join(''); assert.match(frames, /event: error/); assert.doesNotMatch(frames, /private message|postgresql/);

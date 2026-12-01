@@ -2,12 +2,12 @@
 
 > 2026-10-17 Godot 迁移：当前正式客户端、资源格式和验收边界见 [Godot 开发说明](godot-development.md) 与 [迁移记录](godot-migration.md)。下文 React/PixiJS/Capacitor 和 v1 导入相关内容保留为此前阶段记录，不表示当前交付技术栈。
 
-当前接口与验证命令见 [backend-api.md](backend-api.md) 和 [backend-development.md](backend-development.md)。[基础阶段历史验收](backend-validation.md) 包含此前本地及阿里云 PostgreSQL 17 实测；新增的 [旅行后端验收](travel-backend.md) 只在本地隔离 PostgreSQL 14 验证，未部署远端。账号、初始化、旅行出发/领取、账本和收藏有真实数据库测试；家园动画已有浏览器预览验收，正式账号旅行 UI、AI 与 iOS 尚未实现。
+接口见 [backend-api.md](backend-api.md)，MySQL 空库初始化和 COS 账号隔离配置见 [后端开发与交付](backend-development.md)。
 
 ## 必须通过的测试层
 
 1. 纯规则：道具数量/价格/配置版本边界；共享函数无系统时钟与随机副作用。
-2. 真实 PostgreSQL 集成：出发扣除、领取账本、事务回滚、唯一索引、并发出发/领取、同键不同 payload、错误归属、库存非负。
+2. 真实 MySQL 集成：出发扣除、领取账本、事务回滚、唯一索引、并发出发/领取、同键不同 payload、错误归属、库存非负。
 3. API 合约：无认证、越权、无效输入、旧 revision、速率限制、到期边界；OpenAPI 与客户端运行时校验一致。
 4. UI 流程：双击、网络超时、重试、关闭再开、返回、前后台切换、过期登录、低电量/减少动画、文字放大与 VoiceOver。
 5. 存档恢复：已绑定可恢复身份在清缓存、换设备、换账号后重新登录恢复；未绑定匿名账号明确提示无法保证重装恢复。服务重启、恢复数据库备份后保持资产一致。
@@ -17,7 +17,7 @@
 
 ## CI 建议
 
-仓库建立后：检查格式/类型 → 单元测试 → PostgreSQL 临时服务与迁移验证 → 集成测试 → 客户端/服务端构建 → 依赖与密钥扫描。PR 上禁止生产凭据；fork PR 不运行带写权限步骤。首次依赖兼容确认并生成锁文件后使用 npm ci。当前已提供 .github/workflows/backend.yml，包含 PostgreSQL 17 集成测试；尚未推送，未验证 GitHub 实际运行。
+仓库建立后：检查格式/类型 → 单元测试 → MySQL 临时服务与迁移验证 → 集成测试 → 客户端/服务端构建 → 依赖与密钥扫描。PR 上禁止生产凭据；fork PR 不运行带写权限步骤。首次依赖兼容确认并生成锁文件后使用 npm ci。当前已提供 .github/workflows/backend.yml，包含 MySQL 8.0 集成测试；尚未推送，未验证 GitHub 实际运行。
 
 ## iOS 路线
 

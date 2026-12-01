@@ -33,7 +33,7 @@ export class BehaviorScheduler {
       });
       const claims = await db.$transaction(async tx => {
         const claimNow = (await databaseNow(tx)).getTime();
-        const due = await tx.$queryRaw<Array<{ petId: string }>>`SELECT s."petId" FROM "PetState" s JOIN "Pet" p ON p.id=s."petId" JOIN "Player" u ON u.id=p."playerId" WHERE s.enabled=true AND ${activePetPredicate} AND s."nextDecisionAt"<=${new Date(claimNow)} AND (s."scheduleLeaseUntil" IS NULL OR s."scheduleLeaseUntil"<=${new Date(claimNow)}) ORDER BY s."nextDecisionAt" LIMIT 4 FOR UPDATE OF s SKIP LOCKED`;
+        const due = await tx.$queryRaw<Array<{ petId: string }>>`SELECT s.\`petId\` FROM \`PetState\` s JOIN \`Pet\` p ON p.id=s.\`petId\` JOIN \`Player\` u ON u.id=p.\`playerId\` WHERE s.enabled=true AND ${activePetPredicate} AND s.\`nextDecisionAt\`<=${new Date(claimNow)} AND (s.\`scheduleLeaseUntil\` IS NULL OR s.\`scheduleLeaseUntil\`<=${new Date(claimNow)}) ORDER BY s.\`nextDecisionAt\` LIMIT 4 FOR UPDATE SKIP LOCKED`;
         const rows = [];
         for (const pet of due) rows.push(await tx.petState.update({ where: { petId: pet.petId }, data: {
           // Reserve the fallback before inference: a crashed/unknown request is never replayed.

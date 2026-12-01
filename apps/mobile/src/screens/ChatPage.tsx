@@ -498,7 +498,7 @@ export function ChatPage({session,platform,surface,initialMode='chat',focusTurnI
        <TextInput
         ref={inputRef}
         accessibilityLabel="聊天消息"
-        placeholder={imageIntent?'描述想画的画面':'今天想聊些什么？'}
+        placeholder={imageIntent?'描述想画的画面':images.items.length?'你想和它聊聊图里的什么？':'今天想聊些什么？'}
         placeholderTextColor={colors.muted}
         value={draft}
         onFocus={()=>{setSentLayout(null);setInputFocused(true);}}
@@ -593,9 +593,22 @@ export function ChatPage({session,platform,surface,initialMode='chat',focusTurnI
  );
 }
 
-function MemoryPage({session,close,request}:{session:Session;close:()=>void;request:(text:string)=>void}) {
+export function MemoryPage({session,close,request}:{session:Session;close:()=>void;request?:(text:string)=>void}) {
  const[data,setData]=useState<PetMemories|null>(null),[error,setError]=useState('');
+ const [editing,setEditing]=useState<string|null>(null),[draft,setDraft]=useState(''),[working,setWorking]=useState(false),[reload,setReload]=useState(0);
  const owner=session.state.account?.id,petId=session.state.snapshot?.pet.id;
+ async function change(item:PetMemories['items'][number], remove:boolean){
+  if(working||typeof item.revision!=='number')return;
+  setWorking(true);setError('');
+  try {
+   await session.chatWrite('/me/pet/memories/'+item.id+'/'+(remove?'delete':'update'),{expectedRevision:item.revision,...(remove?{}:{text:draft.trim()})});
+   setEditing(null);setDraft('');
+  }catch(e){setError(message(e));}
+  finally{setWorking(false);setReload(n=>n+1);}
+ }
+ function forget(item:PetMemories['items'][number]){
+  Alert.alert('忘记这条记忆？','它会从保存的长期记忆中移除。',[{text:'取消',style:'cancel'},{text:'忘记',style:'destructive',onPress:()=>void change(item,true)}]);
+ }
  useEffect(()=>{
   let alive=true;
   void session.chatRead('/me/pet/memories').then(result=>{
@@ -603,14 +616,14 @@ function MemoryPage({session,close,request}:{session:Session;close:()=>void;requ
    if(alive&&session.state.account?.id===owner&&session.state.snapshot?.pet.id===petId)setData(result);
   }).catch(e=>{if(alive)setError(message(e));});
   return()=>{alive=false;};
- },[session,owner,petId]);
+ },[session,owner,petId,reload]);
 
  return (
   <Page
    title="它记得的事"
    variant="compact"
-   footer={<Action label="回到聊天" themeRole="secondary" outline onPress={close}/>}>
-   <Copy>只留下值得记住的重点。想纠正或忘记一件事，告诉它就好。</Copy>
+   footer={<Action label={request ? "回到聊天" : "回到纪念册"} themeRole="secondary" outline onPress={close}/>}>
+   {request && <Copy>想纠正或忘记一件事，告诉它就好。</Copy>}
    {!!error&&<Text accessibilityRole="alert" style={s.alertCopy}>{error}</Text>}
    {!data&&!error&&<View style={s.loadingSection}><PetLoading size={110} accessibilityLabel="正在读取记忆"/></View>}
    {data?.items.length===0&&<Copy>还没有保存重点记忆。</Copy>}
@@ -618,9 +631,16 @@ function MemoryPage({session,close,request}:{session:Session;close:()=>void;requ
     <View key={item.id} style={styles.memoryItem}>
      <View style={styles.memoryText}>
       <Copy style={styles.memoryCopy}>{item.text}</Copy>
-      <Copy style={styles.note}>{new Date(item.updatedAt).toLocaleDateString()} · {item.verification==='legacy_unverified'?'旧版记忆，待你核对':'对话中保存'}</Copy>
+      <Copy style={styles.note}>{new Date(item.updatedAt).toLocaleDateString()} · {item.sourceEventId?'生活事件中留下':item.verification==='legacy_unverified'?'旧版记忆，待你核对':'已保存'}</Copy>
      </View>
-     <View style={styles.actions}>
+     {item.sourceEventId && typeof item.revision==='number' ? <View style={styles.actions}>
+      {editing===item.id ? <View style={{flex:1,gap:8}}>
+       <TextInput accessibilityLabel="修改这段记忆" multiline maxLength={1000} value={draft} onChangeText={setDraft} style={{color:colors.ink,minHeight:56,borderWidth:1,borderColor:colors.line,padding:8}}/>
+       <Action size="small" label="保存更正" primary disabled={working||!draft.trim()} onPress={()=>void change(item,false)}/>
+       <Action size="small" label="取消更正" outline onPress={()=>setEditing(null)}/>
+      </View> : <><Action size="small" label="更正记忆" outline disabled={working} onPress={()=>{setEditing(item.id);setDraft(item.text);}}/>
+       <Action size="small" label="忘记这条记忆" themeRole="ghost" disabled={working} onPress={()=>forget(item)}/></>}
+     </View> : request && <View style={styles.actions}>
       <Action
        size="small"
        themeRole="secondary"
@@ -634,7 +654,7 @@ function MemoryPage({session,close,request}:{session:Session;close:()=>void;requ
        label="请它忘记"
        onPress={()=>request(`请忘记这条记忆：${item.text}`)}
       />
-     </View>
+     </View>}
     </View>
    ))}
   </Page>

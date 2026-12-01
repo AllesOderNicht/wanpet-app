@@ -11,15 +11,16 @@ import {colors, titleFont} from '../screens/shared';
 type Props = {
   life?: CatLifeView | null;
   health?: number;
+  fullness?: number;
   compact?: boolean;
 };
 
-export function PetVitals({life, health, compact = false}: Props) {
+export function PetVitals({life, health, fullness, compact = false}: Props) {
   const {width, fontScale} = useWindowDimensions();
   const rows = [
-    {label: '健康', amount: petHealthPercent(life, health), color: '#6E9877'},
+    {label: '健康', amount: fullness === undefined || health === undefined ? petHealthPercent(life, health) : Math.round(health), color: '#6E9877'},
     {label: '活力', amount: petVitalityPercent(life), color: '#E5987B'},
-    {label: '饱腹度', amount: petSatietyPercent(life), color: '#78A7B5'},
+    {label: '饱腹度', amount: fullness === undefined ? petSatietyPercent(life) : Math.round(fullness), color: '#78A7B5'},
   ];
   const panelWidth = Math.min(width - 96, 116 + 58 * fontScale);
   const labelWidth = (compact ? 38 : 48) * fontScale;

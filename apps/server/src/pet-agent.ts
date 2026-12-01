@@ -1,5 +1,4 @@
 import OpenAI from 'openai';
-import { readFile } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { PROJECT_ROOT } from './paths';
@@ -18,7 +17,7 @@ export interface AgentRequest {
   purpose?: 'utterance' | 'life-event';
   timing?: ChatTiming;
   usage?(value: { input_tokens: number; cached_input_tokens: number; output_tokens: number }): void;
-  images?: string[];
+  images?: Array<() => Promise<Buffer>>;
   petPortrait?: Buffer;
   tool(name: string, args: unknown, callId?: string): Promise<unknown>;
   text(value: string): Promise<void>;
@@ -176,8 +175,8 @@ export class OpenAIPetAgent implements AgentRunner {
     try {
       const userContent: Array<Record<string, unknown>> = [{ type: 'input_text', text: input.prompt }];
       if (input.images?.length) {
-        for (const imagePath of input.images) {
-          const bytes = await readFile(imagePath);
+        for (const load of input.images) {
+          const bytes = await load();
           const mime = detectMime(bytes);
           userContent.push({
             type: 'input_image',

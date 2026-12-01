@@ -19,10 +19,10 @@ export async function invalidEventEvidence(tx: Transaction, eventIds: string[]):
 export async function retractEventEvidence(tx: Transaction, accountId: string, changedId: string, at: Date) {
   const descendants = await tx.$queryRaw<Array<{ id: string }>>`
     WITH RECURSIVE affected(id) AS (
-      SELECT ${changedId}::uuid
+      SELECT ${changedId}
       UNION
-      SELECT m.id FROM affected a JOIN "PetStoryEvidence" s ON s."memoryId" = a.id
-      JOIN "MemoryEntry" m ON m."sourceEventId" = s."eventId" WHERE m."accountId" = ${accountId}::uuid AND m.revision=1 AND m.status='active'
+      SELECT m.id FROM affected a JOIN \`PetStoryEvidence\` s ON s.\`memoryId\` = a.id
+      JOIN \`MemoryEntry\` m ON m.\`sourceEventId\` = s.\`eventId\` WHERE m.\`accountId\` = ${accountId} AND m.revision=1 AND m.status='active'
     ) SELECT id FROM affected
   `;
   const ids = descendants.map(r => r.id);

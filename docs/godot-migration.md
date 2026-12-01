@@ -32,6 +32,6 @@
 - 最终默认构建成功；导出包内容检查与本地签名校验通过。实际打开导出的独立 .app，登录本地后端、显示小屋、切换庭院并缩放窗口通过。
 - 源图保留，新增 10 张正式 PNG、完整提示词/来源/SHA256、11 个动作片段；有运行截图和 80 帧/8 秒动作录像。
 
-证据：assets/review/godot/checks.json、acceptance.json、package.json、home-motion-v1.mp4 及同目录截图。复现步骤见 [开发说明](godot-development.md)。
+证据：assets/review/godot/checks.json、acceptance.json、package.json。复现步骤见 [开发说明](godot-development.md)。
 
 未运行：iOS 导出/真机、App Store/TestFlight、GitHub CI。Mac 包为本地调试及 ad-hoc 签名，未做正式公证。未发布、推送或部署；新本地数据库仅供本任务验收。

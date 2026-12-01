@@ -5,9 +5,7 @@ Git 只保存代码、配置、文档和当前代码/场景/测试使用的美�
 `godot/manifest.json` 保存保留的 Godot 资源及其来源、许可证和校验和。
 `manifest.json` 保留历史制作来源，其中原稿路径可能只存在于本地档案。
 
-动画原视频、解码帧、蒙版、候选图集、旧设计稿和 QA 截图不再纳入 Git，
-已有本地文件保留。历史文档中的截图和制作过程链接可能只在原工作区有效。
-这些素材不能视为已有异地备份；需要重新制作资源时，应先单独归档制作源文件。
+交付保留运行时美术、必要制作源和许可证。玩家生成素材由服务端写入 COS 的 `wanpet-app/accounts/<accountId>/`。旧测试归档已清除。制作时需要完整动画帧，可用 scripts/extract-video-frames.swift 把保留的 source.mp4 解码到空目录，再用 scripts/key-cat-video.py 生成抠图和图集。
 
 新增或替换美术时，同时更新 `runtime-files.json`、`.gitignore` 的资源白名单及
 对应来源清单，运行 `npm run check:assets`。未使用的素材放在被忽略的制作目录。

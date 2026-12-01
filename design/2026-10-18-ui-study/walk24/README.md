@@ -10,6 +10,6 @@
 
 验收：80项Godot回归通过。walk24.gd的17项检查通过，包含4方向24帧/无形变材质、两个偏移房间导航同步、接受目标、实际绕行到达、物理步长不超过speed/tick上限。初轮移动测试确实失败，修复坐标后重跑通过，没有移除场景偏移来绕过失败。
 
-图形证据：assets/review/walk24；四方向原地循环预览walk-four-directions.gif与mp4，6秒。预览用放大的角色便于看腿部动作；游戏场景仍按现有空间比例显示。它证明姿态变化，不单独证明真实行走无滑步；实际位置轨迹在apps/godot/.private/walk24/interior.json和courtyard.json。
+图形证据：四方向原地循环预览walk-four-directions.gif与mp4，6秒。预览用放大的角色便于看腿部动作；游戏场景仍按现有空间比例显示。它证明姿态变化，不单独证明真实行走无滑步；实际位置轨迹在apps/godot/.private/walk24/interior.json和courtyard.json。
 
 没有把像素哈希不同、测试通过或帧数增加当成获奖级动画证明。生成纹理仍有轻微帧间差异；iOS实际帧耗时和真机观感尚未验证。现有房间场景美术与首页仍有风格差异，因此完整设计目标尚未宣称完成。

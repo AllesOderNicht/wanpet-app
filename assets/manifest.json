@@ -2,6 +2,235 @@
   "schemaVersion": 1,
   "assets": [
     {
+      "id": "wanpet_red_panda_auth_cards_v1",
+      "path": "apps/mobile/src/assets/auth/source.json",
+      "kind": "mobile-auth-art-pack",
+      "author": "Wanpet, using OpenAI image generation",
+      "source": "Selected dual-screen mockup generated with built-in ImageGen; raster layers and traced SVG paths cataloged in the pack manifest.",
+      "license": "Original artwork generated for the Wanpet project",
+      "aiAssisted": true,
+      "reviewStatus": "design-approved",
+      "usage": "丸宠 App 账号登录、注册纸卡。包含原创小熊猫、纸面、手写标签与笔刷按钮。"
+    },
+    {
+      "id": "wanpet_app_icon_v6",
+      "path": "assets/concepts/brand/wanpet-app-icon-v6.png",
+      "kind": "brand-icon-concept",
+      "width": 1024,
+      "height": 1024,
+      "bytes": 837289,
+      "sha256": "0244ee12f9afc63268f7ee4fdb2a89b75bc6d0474bbc08f23e9d7f3e11cced5d",
+      "author": "AI-assisted; project brief and Codex art direction",
+      "source": "Built-in image_gen edit of Wanpet app icon v5",
+      "license": "pending-review",
+      "aiAssisted": true,
+      "reviewStatus": "concept-draft",
+      "approvedForProduction": false,
+      "generation": {
+        "date": "2026-11-30",
+        "tool": "image_gen",
+        "model": "not exposed by tool",
+        "promptFile": "assets/prompts/wanpet-app-icon-v6.txt",
+        "referenceAssetIds": [
+          "wanpet_app_icon_v5"
+        ],
+        "originalFile": "exec-ec141e38-654d-4c36-87f0-b4fc2ec26e93.png",
+        "promptSha256": "40160e5959956c6f1a04056be39b29e4aa97835675a84e6a1ff40cc4934d2035"
+      },
+      "usage": "丸宠手机桌面和应用商店的应用图标提案",
+      "fileValidation": {
+        "pngDecode": "pass",
+        "sha256": "pass",
+        "alpha": {
+          "range": [
+            255,
+            255
+          ],
+          "transparentPixelRatio": 0
+        }
+      }
+    },
+    {
+      "id": "wanpet_app_icon_v5",
+      "path": "assets/concepts/brand/wanpet-app-icon-v5.png",
+      "kind": "brand-icon-concept",
+      "width": 1024,
+      "height": 1024,
+      "bytes": 835584,
+      "sha256": "af6eabfc182627d2790468bc2275820d9812d42251e6150f96d15cd6f9e7fa99",
+      "author": "AI-assisted; project brief and Codex art direction",
+      "source": "Built-in image_gen; refined from exec-d2fed97b-3074-4e33-adf4-013d8e134820.png",
+      "license": "pending-review",
+      "aiAssisted": true,
+      "reviewStatus": "concept-draft",
+      "approvedForProduction": false,
+      "generation": {
+        "date": "2026-11-30",
+        "tool": "image_gen",
+        "model": "not exposed by tool",
+        "promptFile": "assets/prompts/wanpet-app-icon-v5.txt",
+        "referenceAssetIds": [],
+        "originalFile": "exec-44406fab-9444-4378-b446-6b99a5eba045.png",
+        "promptSha256": "52897def5f2599ee008ba4432eaf48af1f0db2b3c052caf431180d9e35c8ec34"
+      },
+      "usage": "丸宠手机桌面和应用商店的应用图标提案",
+      "fileValidation": {
+        "pngDecode": "pass",
+        "sha256": "pass",
+        "alpha": {
+          "range": [
+            255,
+            255
+          ],
+          "transparentPixelRatio": 0.0
+        }
+      }
+    },
+    {
+      "id": "wanpet_app_icon_v4",
+      "path": "assets/concepts/brand/wanpet-app-icon-v4.png",
+      "kind": "brand-icon-concept",
+      "width": 1024,
+      "height": 1024,
+      "bytes": 1012942,
+      "sha256": "4583638fb8edbb6435192c77e7abeafb72069991a6cc1a8bb444706025241bae",
+      "author": "AI-assisted; project brief and Codex art direction",
+      "source": "Built-in image_gen",
+      "license": "pending-review",
+      "aiAssisted": true,
+      "reviewStatus": "rejected",
+      "approvedForProduction": false,
+      "generation": {
+        "date": "2026-11-30",
+        "tool": "image_gen",
+        "model": "not exposed by tool",
+        "promptFile": "assets/prompts/wanpet-app-icon-v4.txt",
+        "referenceAssetIds": [],
+        "originalFile": "exec-c2b0e6d4-f64a-4fdd-b9b3-e21bad684444.png",
+        "promptSha256": "7b48248ea2848f8dcd3892904cdde04f33d194a305d3eadad7bd225127bfd5aa"
+      },
+      "usage": "丸宠手机桌面和应用商店的应用图标提案",
+      "fileValidation": {
+        "pngDecode": "pass",
+        "sha256": "pass",
+        "alpha": {
+          "range": [
+            255,
+            255
+          ],
+          "transparentPixelRatio": 0.0
+        }
+      }
+    },
+    {
+      "id": "wanpet_app_icon_v3",
+      "path": "assets/concepts/brand/wanpet-app-icon-v3.png",
+      "kind": "brand-icon-concept",
+      "width": 1024,
+      "height": 1024,
+      "bytes": 898163,
+      "sha256": "210aab26223d617860ce12ef4b0b8b22de40416558322babbf542d6c882d8a0b",
+      "author": "AI-assisted; project brief and Codex art direction",
+      "source": "Built-in image_gen edit of Wanpet app icon v2",
+      "license": "pending-review",
+      "aiAssisted": true,
+      "reviewStatus": "concept-draft",
+      "approvedForProduction": false,
+      "generation": {
+        "date": "2026-11-30",
+        "tool": "image_gen",
+        "model": "not exposed by tool",
+        "promptFile": "assets/prompts/wanpet-app-icon-v3.txt",
+        "referenceAssetIds": ["wanpet_app_icon_v2"],
+        "originalFile": "exec-bd3feaa1-b253-4bd5-8855-ab9e812b533f.png",
+        "promptSha256": "281ed2d98c3f30852f4abf2372f2cbcec2b0bbde5b1006592334ac6c2e074e33"
+      },
+      "usage": "丸宠手机桌面和应用商店的应用图标提案",
+      "fileValidation": {
+        "pngDecode": "pass",
+        "sha256": "pass",
+        "alpha": {
+          "range": [
+            255,
+            255
+          ],
+          "transparentPixelRatio": 0.0
+        }
+      }
+    },
+    {
+      "id": "wanpet_app_icon_v2",
+      "path": "assets/concepts/brand/wanpet-app-icon-v2.png",
+      "kind": "brand-icon-concept",
+      "width": 1024,
+      "height": 1024,
+      "bytes": 904713,
+      "sha256": "c27e6f054e182a64712b62cd0bd63ef8e6494a8fac9f669453acf95dac7782cf",
+      "author": "AI-assisted; project brief and Codex art direction",
+      "source": "Built-in image_gen; user-provided ON MOD screenshot as style reference",
+      "license": "pending-review",
+      "aiAssisted": true,
+      "reviewStatus": "concept-draft",
+      "approvedForProduction": false,
+      "generation": {
+        "date": "2026-11-30",
+        "tool": "image_gen",
+        "model": "not exposed by tool",
+        "promptFile": "assets/prompts/wanpet-app-icon-v2.txt",
+        "referenceAssetIds": [],
+        "originalFile": "exec-8c90e79b-7b32-4d89-9eb5-0092c56858b7.png",
+        "promptSha256": "9112517571e2b817a000e580b062857efa9fc6caeed253e87422ee232dd56815"
+      },
+      "usage": "丸宠手机桌面和应用商店的应用图标提案",
+      "fileValidation": {
+        "pngDecode": "pass",
+        "sha256": "pass",
+        "alpha": {
+          "range": [
+            255,
+            255
+          ],
+          "transparentPixelRatio": 0.0
+        }
+      }
+    },
+    {
+      "id": "wanpet_app_icon_v1",
+      "path": "assets/concepts/brand/wanpet-app-icon-v1.png",
+      "kind": "brand-icon-concept",
+      "width": 1024,
+      "height": 1024,
+      "bytes": 946094,
+      "sha256": "507d17f929e7f08de5f49e6f7987d77fc93819b8834784f755765007d7aafbe4",
+      "author": "AI-assisted; project brief and Codex art direction",
+      "source": "Built-in image_gen; user-provided ON MOD screenshot as style reference",
+      "license": "pending-review",
+      "aiAssisted": true,
+      "reviewStatus": "rejected",
+      "approvedForProduction": false,
+      "generation": {
+        "date": "2026-11-30",
+        "tool": "image_gen",
+        "model": "not exposed by tool",
+        "promptFile": "assets/prompts/wanpet-app-icon-v1.txt",
+        "referenceAssetIds": [],
+        "originalFile": "exec-2a9ab1d9-feed-473f-8672-ee9d5cc16559.png",
+        "promptSha256": "08cf3da074fa199716d89402675eab4b22cdd74ccab67853ca6ddfa8ce7c1f52"
+      },
+      "usage": "丸宠手机桌面和应用商店的应用图标提案",
+      "fileValidation": {
+        "pngDecode": "pass",
+        "sha256": "pass",
+        "alpha": {
+          "range": [
+            255,
+            255
+          ],
+          "transparentPixelRatio": 0.0
+        }
+      }
+    },
+    {
       "id": "calico_character_reference_v1",
       "path": "assets/characters/calico/calico-character-reference-v1.png",
       "kind": "character-reference",

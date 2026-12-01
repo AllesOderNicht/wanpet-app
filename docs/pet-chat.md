@@ -27,10 +27,10 @@ PET_CHAT_DAILY_TURNS=100
 mem0 运行在 API 的隔离子进程中，无需另起 Python HTTP 服务。向量数据库可用 Compose 自托管：
 
 ```sh
-cp ops/memory.env.example .env.memory
+cp -n .env.example .env
 chmod 600 .env.memory
-# 编辑 .env.memory，替换 MEM0_POSTGRES_PASSWORD。
-docker compose --env-file .env.memory -f ops/compose.memory.yml up -d
+# 编辑根目录 .env，替换 MEM0_POSTGRES_PASSWORD。
+docker compose --env-file .env -f ops/compose.memory.yml up -d
 ```
 
 在 `.env` 配置以下值，数据库 URL 中的密码须进行 URL 编码：

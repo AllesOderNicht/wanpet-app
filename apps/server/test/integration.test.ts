@@ -1,3 +1,4 @@
+import { fixtureDDL } from './mysql-fixture-ddl';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -12,7 +13,7 @@ if (!url || !/^wanpet_test(?:_[a-z0-9]+)?$/.test(new URL(url).pathname.slice(1))
 const secret = 'correct test password 123';
 const prefix = 't' + randomUUID().replaceAll('-', '').slice(0, 12);
 
-test('PostgreSQL and HTTP acceptance', async t => {
+test('MySQL and HTTP acceptance', async t => {
   const config = loadConfig({ NODE_ENV: 'test', DATABASE_URL: url, PORT: '0', CLIENT_ORIGIN: 'http://localhost:5173' });
   const app = await createApp(config); await app.listen(0, '127.0.0.1');
   const service = app.get(GameService); const db = app.get(Database);
@@ -78,10 +79,9 @@ test('PostgreSQL and HTTP acceptance', async t => {
     });
     await t.test('failure halfway through initialization rolls all rows back; retry succeeds', async () => {
       const other = await service.register((prefix + 'rollback') + "@example.test", prefix + 'rollback', secret); const id = await service.authenticate(`Bearer ${other.accessToken}`);
-      await db.$executeRaw`CREATE FUNCTION wanpet_test_fail_grant() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RAISE EXCEPTION ''test rollback''; END'`;
-      await db.$executeRaw`CREATE TRIGGER wanpet_test_fail_grant BEFORE INSERT ON "StarterGrant" FOR EACH ROW EXECUTE FUNCTION wanpet_test_fail_grant()`;
+      fixtureDDL(url!, `CREATE TRIGGER wanpet_test_fail_grant BEFORE INSERT ON StarterGrant FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='test grant rollback'`);
       try { await assert.rejects(service.initialize(id, 'rollback')); assert.equal(await db.player.count({ where: { accountId: id.accountId } }), 0); assert.equal(await db.idempotencyRecord.count({ where: { accountId: id.accountId } }), 0); }
-      finally { await db.$executeRaw`DROP TRIGGER wanpet_test_fail_grant ON "StarterGrant"`; await db.$executeRaw`DROP FUNCTION wanpet_test_fail_grant()`; }
+      finally { fixtureDDL(url!, `DROP TRIGGER wanpet_test_fail_grant`); }
       assert.equal((await service.initialize(id, 'rollback')).status, 201);
       await assert.rejects(db.inventory.updateMany({ where: { player: { accountId: id.accountId } }, data: { quantity: -1 } }));
       assert.deepEqual((await service.snapshot(id)).inventory.map(v => v.quantity), [3, 1]);
@@ -93,9 +93,9 @@ test('PostgreSQL and HTTP acceptance', async t => {
       assert.equal((await request('me/initialize', 'POST', { playerId: initialized.snapshot.player.id }, auth.accessToken, 'forged')).status, 400);
     });
     await t.test('readiness rejects missing migration, health stays live', async () => {
-      await db.$executeRaw`UPDATE "_prisma_migrations" SET migration_name = 'test_hidden' WHERE migration_name = ${MIGRATION}`;
+      await db.$executeRaw`UPDATE _prisma_migrations SET migration_name = 'test_hidden' WHERE migration_name = ${MIGRATION}`;
       try { assert.equal((await request('ready')).status, 503); assert.equal((await request('health')).status, 200); }
-      finally { await db.$executeRaw`UPDATE "_prisma_migrations" SET migration_name = ${MIGRATION} WHERE migration_name = 'test_hidden'`; }
+      finally { await db.$executeRaw`UPDATE _prisma_migrations SET migration_name = ${MIGRATION} WHERE migration_name = 'test_hidden'`; }
     });
     await t.test('login failures are generic, expiry and logout revoke access', async () => {
       const bad = await request('auth/login', 'POST', { email: prefix+'@example.test', password: 'a different long password' });
@@ -134,7 +134,7 @@ test('PostgreSQL and HTTP acceptance', async t => {
     } finally { await restarted.close(); }
   });
   await t.test('database outage keeps liveness but fails readiness', async () => {
-    const offline = await createApp({ ...config, databaseUrl: 'postgresql://unused:unused@127.0.0.1:1/wanpet_test?connect_timeout=1' });
+    const offline = await createApp({ ...config, databaseUrl: 'mysql://unused:unused@127.0.0.1:1/wanpet_test?connect_timeout=1' });
     await offline.listen(0, '127.0.0.1');
     try { const root = await offline.getUrl(); assert.equal((await fetch(`${root}/v1/health`)).status, 200); assert.equal((await fetch(`${root}/v1/ready`)).status, 503);
       const failure = await fetch(`${root}/v1/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: 'offlineuser@example.test', password: secret }) });

@@ -65,6 +65,23 @@ class WanpetChatStreamsTest {
     }
   }
 
+  @Test fun lifeEventStreamUsesTheOwnedPetRouteAndForwardsDataBeforeClose() {
+    server(MockResponse().setHeader("Content-Type", "text/event-stream").setBody("data: 新卡\n\n")) { server, base ->
+      val streams = WanpetChatStreams(true)
+      val events = LinkedBlockingQueue<Map<String, Any>>()
+      try {
+        streams.start(connection, base, turn, "test-only", 0.0, lifeEvents = true) { events.add(it) }
+        event(events, "open")
+        assertEquals(listOf("data: 新卡", ""), event(events, "lines")["lines"])
+        assertEquals("eof", event(events, "closed")["reason"])
+        val request = server.takeRequest(1, TimeUnit.SECONDS)!!
+        assertEquals("/v1/me/pets/$turn/events/stream", request.path)
+        assertEquals("Bearer test-only", request.getHeader("Authorization"))
+        assertNull(request.getHeader("Last-Event-ID"))
+      } finally { streams.close() }
+    }
+  }
+
   @Test fun mapsHttpErrorsAndRejectsRedirectsAndWrongMime() {
     for ((status, code) in listOf(401 to "UNAUTHENTICATED", 403 to "FORBIDDEN", 404 to "CHAT_NOT_FOUND", 429 to "RATE_LIMITED", 503 to "SERVER_ERROR", 302 to "SSE_PROTOCOL_ERROR", 200 to "SSE_PROTOCOL_ERROR")) {
       server(MockResponse().setResponseCode(status).setHeader("Location", "/must-not-follow").setHeader("Retry-After", "8").setHeader("Content-Type", "application/json").setBody("private-body-must-not-escape")) { server, base ->
@@ -112,7 +129,12 @@ class WanpetChatStreamsTest {
       try {
         repeat(4) { streams.start("connection-0000000$it", base, turn, "test-only", 0.0) { events.add(it) } }
         assertEquals("STREAM_LIMIT", assertThrows(WanpetChatStreams.StreamException::class.java) { streams.start("connection-00000009", base, turn, "test-only", 0.0) {} }.code)
-        streams.background(); repeat(4) { assertEquals("background", event(events, "closed")["reason"]) }
+        streams.start("life-connection-001", base, turn,"test-only",0.0,lifeEvents=true) { events.add(it) }
+        assertEquals("STREAM_LIMIT", assertThrows(WanpetChatStreams.StreamException::class.java) { streams.start("life-connection-002", base, turn,"test-only",0.0,lifeEvents=true) {} }.code)
+        val requests = (1..5).map { server.takeRequest(2, TimeUnit.SECONDS)!! }
+        assertEquals(4, requests.count { it.path == "/v1/me/pet/chat/$turn/stream" })
+        assertEquals("Bearer test-only", requests.single { it.path == "/v1/me/pets/$turn/events/stream" }.getHeader("Authorization"))
+        streams.background(); repeat(5) { assertEquals("background", event(events, "closed")["reason"]) }
         assertEquals("STREAM_BACKGROUND", assertThrows(WanpetChatStreams.StreamException::class.java) { streams.start(connection, base, turn, "test-only", 0.0) {} }.code)
         streams.foreground(); streams.start(connection, base, turn, "test-only", 0.0) { events.add(it) }; streams.stop(connection)
         assertEquals(connection, event(events, "closed")["connectionId"]); assertNull(events.poll(100, TimeUnit.MILLISECONDS))

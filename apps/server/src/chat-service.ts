@@ -129,7 +129,7 @@ export class ChatService implements OnModuleInit, OnModuleDestroy {
     let result;
     try { result = await this.game.mutate(identity, key, 'chat.' + action, { id }, async tx => {
       const turn = await this.owned(identity, id, tx), room = await this.room(identity, tx);
-      await tx.$queryRaw`SELECT "petId" FROM "ChatRoom" WHERE "petId"=${room.petId}::uuid FOR UPDATE`;
+      await tx.$queryRaw`SELECT \`petId\` FROM \`ChatRoom\` WHERE \`petId\`=${room.petId} FOR UPDATE`;
       controlledAttempt = turn.attempt;
       if (action === 'retry') {
         await assertPetAlive(tx, turn.petId);
@@ -204,7 +204,7 @@ export class ChatService implements OnModuleInit, OnModuleDestroy {
   }
   private async guard(tx: Transaction, original: ChatTurn) {
     await assertPetAlive(tx, original.petId);
-    await tx.$queryRaw`SELECT "petId" FROM "ChatRoom" WHERE "petId"=${original.petId}::uuid FOR UPDATE`;
+    await tx.$queryRaw`SELECT \`petId\` FROM \`ChatRoom\` WHERE \`petId\`=${original.petId} FOR UPDATE`;
     const current = await tx.chatTurn.findUniqueOrThrow({ where: { id: original.id }, include: { room: true } });
     if (!current.sessionId || current.origin !== 'user' || current.hidden || current.status !== 'running' || current.attempt !== original.attempt || current.room.epoch !== original.epoch) throw new Error('CHAT_CONTEXT_CHANGED');
     const session = await tx.session.findFirst({ where: { id: current.sessionId, OR: [{ expiresAt: null }, { expiresAt: { gt: await databaseNow(tx) } }] } });
@@ -280,14 +280,14 @@ export class ChatService implements OnModuleInit, OnModuleDestroy {
         const invitation = t.invitation as unknown as PetInvitation | null;
         return { ...(t.origin === 'pet' ? { origin: 'pet', mode: t.utteranceMode } : { user: t.userText }), at: t.createdAt.toISOString(), assistant: t.reply, ...(invitation ? { invitation: { activity: invitation.activity, outcome: invitation.outcome, stage: invitation.stage } } : {}) };
       }), memories, relations: saved.relations, facts, contextCursor: cursor, user: turn.userText, turnId: turn.id,
-        images: pictures.map(({ path: _path, ...picture }, index) => ({ ...picture, index: index + 1 })),
+        images: pictures.map(({ load: _load, ...picture }, index) => ({ ...picture, index: index + 1 })),
         imageCapabilities: { enabled: this.images?.enabled ?? false, explicitRequest: turn.imageIntent, giftEligible: !!this.images?.enabled && !pictures.some(p => p.turnId === turn.id && p.kind === 'upload') && turn.imageRoll < 5 && giftTopic(turn.userText) } });
       timing('context_ready', { bytes: Buffer.byteLength(prompt) });
       await this.game.db.$transaction(tx => this.guard(tx, turn));
       if (abort.signal.aborted) throw new Error('CHAT_CANCELLED');
       publisher = this.live.begin(turn.id, turn.attempt, abort.signal);
       timing('agent_run_start', { bytes: Buffer.byteLength(prompt) });
-      await this.agent!.run({ prompt, images: pictures.map(p => p.path), petPortrait: petPortrait ?? undefined, signal: abort.signal, timing, live: publisher.publish, tool: async (name, args, callId) => { const result = await this.tool(turn, identity, name, args, cursor, pictures.length > 0, callId); if (result?.cursor) { cursor = result.cursor; failureCursor = cursor; } return result; }, text: async text => { await this.emit(turn, 'text', { text }, { reply: text }, cursor, timing); chars = text.length; }, progress: (tool, status) => this.emit(turn, 'status', { tool, status }) });
+      await this.agent!.run({ prompt, images: pictures.map(p => p.load), petPortrait: petPortrait ?? undefined, signal: abort.signal, timing, live: publisher.publish, tool: async (name, args, callId) => { const result = await this.tool(turn, identity, name, args, cursor, pictures.length > 0, callId); if (result?.cursor) { cursor = result.cursor; failureCursor = cursor; } return result; }, text: async text => { await this.emit(turn, 'text', { text }, { reply: text }, cursor, timing); chars = text.length; }, progress: (tool, status) => this.emit(turn, 'status', { tool, status }) });
       const proposalText = await this.travel.presentation(identity, turn);
       if (proposalText) {
         publisher.publish(proposalText);

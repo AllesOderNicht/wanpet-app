@@ -1,5 +1,5 @@
-import { mkdir, readFile, writeFile, rename } from 'node:fs/promises';
-import { join } from 'node:path';
+import { AccountObjects } from './account-objects';
+import { readFile } from 'node:fs/promises';
 import { randomUUID, createHash } from 'node:crypto';
 import { Prisma, type GenerationJob } from '@prisma/client';
 import type { ContentManifest, ContextCursor, GenerationJobView } from '@wanpet/contracts' with { 'resolution-mode': 'import' };
@@ -20,9 +20,9 @@ const json = (v: unknown) => v as Prisma.InputJsonValue;
 const view = (job: GenerationJob): GenerationJobView => ({ id: job.id, kind: job.kind as 'action', description: job.description, route: job.workflowVersion === 'individual-motion-v1' ? 'transparent_animation' : 'held_pose', status: job.status as GenerationJobView['status'], canUseNow: job.status === 'ready', error: job.error, outputContentVersionId: job.status === 'ready' ? job.outputContentVersionId : null, createdAt: job.createdAt.toISOString() });
 export class GenerationWorkflow {
   private busy = false;
-  constructor(private companion: CompanionService, private config: Config, private provider?: ImageProvider) {}
+  constructor(private companion: CompanionService, private config: Config, private provider?: ImageProvider) { this.objects = new AccountObjects(config); }
+  private readonly objects: AccountObjects;
   private get game() { return this.companion.game; }
-  private get root() { return join(this.config.mediaRoot ?? join(process.cwd(), '.data'), 'companion-assets'); }
   async request(identity: Identity, petId: string, turnId: string, callId: string, input: unknown, expected?: ContextCursor) {
     const args = object(input, ['kind', 'description', 'semanticKey'], ['preferredRoute']);
     const description = chatText(args.description, 1000);
@@ -91,7 +91,7 @@ export class GenerationWorkflow {
           const day = now.toISOString().slice(0, 10), amount = this.config.images!.unitPriceFen, scopes = this.budgetScopes(job);
           for (const scope of scopes) {
             await tx.generationBudget.upsert({ where: { scope_day: { scope, day } }, create: { scope, day }, update: {} });
-            await tx.$queryRaw`SELECT scope FROM "GenerationBudget" WHERE scope=${scope} AND day=${day} FOR UPDATE`;
+            await tx.$queryRaw`SELECT scope FROM \`GenerationBudget\` WHERE scope=${scope} AND day=${day} FOR UPDATE`;
           }
           for (const scope of scopes) {
             const budget = await tx.generationBudget.findUniqueOrThrow({ where: { scope_day: { scope, day } } });
@@ -103,7 +103,7 @@ export class GenerationWorkflow {
         });
         if (!reserved) return;
         try {
-          const individual = await individualPoster(this.game.db, job.petId, job.appearanceVersionId);
+          const individual = await individualPoster(this.game.db, job.petId, job.appearanceVersionId,this.objects);
           const reference = individual ?? await readFile(CHARACTER_REFERENCE);
           const hash = createHash('sha256').update(reference).digest('hex');
           const appearance = await this.game.db.appearanceVersion.findUniqueOrThrow({ where: { id: job.appearanceVersionId } });
@@ -138,12 +138,10 @@ export class GenerationWorkflow {
     const claimed = await this.game.db.generationJob.updateMany({ where: { id: job.id, status: 'processing', nextAt: { lte: now } }, data: { nextAt: new Date(now.getTime() + 120000) } });
     if (!claimed.count || !job.sourceUrl) return;
     try {
-      const directory = join(this.root, job.accountId); await mkdir(directory, { recursive: true, mode: 0o700 });
       const source = await this.provider!.download(job.sourceUrl, AbortSignal.timeout(30000));
-      await writeFile(join(directory, job.id + '.source'), source, { mode: 0o600 });
+      await this.objects.put(job.accountId,job.id + '.source',source);
       const png = await prepareHeldPose(source), id = randomUUID(), assetId = randomUUID(), hash = createHash('sha256').update(png).digest('hex');
-      const temp = join(directory, assetId + '.tmp'), target = join(directory, assetId + '.png');
-      await writeFile(temp, png, { mode: 0o600 }); await rename(temp, target);
+      await this.objects.put(job.accountId,assetId + '.png',png);
       const manifest: ContentManifest = { manifestVersion: 1, contentVersionId: id, appearanceVersionId: job.appearanceVersionId, kind: job.kind as 'action', semanticKey: job.semanticKey, label: job.description.slice(0, 60), playbackMode: 'held_pose', durationMs: 10000, frameCount: 1, frameDurationsMs: [10000], canvas: { width: 512, height: 512 }, anchor: { x: .5, y: .9, space: 'normalized' }, alphaMode: 'straight', renderer: { type: 'png_frames', minimumManifestVersion: 1 }, artifacts: [{ id: assetId, sha256: hash, bytes: png.length, width: 512, height: 512 }] };
       validateManifest(manifest);
       await this.game.db.$transaction(async tx => {
@@ -175,7 +173,7 @@ export class GenerationWorkflow {
     const content = await this.game.db.contentVersion.findUniqueOrThrow({ where: { id: job.outputContentVersionId } });
     const manifest = content.manifest as unknown as ContentManifest; validateManifest(manifest);
     const asset = manifest.artifacts[0]!;
-    const bytes = await readFile(join(this.root, job.accountId, asset.id + '.png'));
+    const bytes = await this.objects.get(job.accountId,asset.id + '.png');
     if (expectedHash !== asset.sha256 || createHash('sha256').update(bytes).digest('hex') !== expectedHash) throw new Error('REVIEW_HASH_CHANGED');
     return this.game.db.$transaction(async tx => {
       await this.companion.lock(tx, job.accountId);
@@ -201,8 +199,8 @@ export class GenerationWorkflow {
   async artifact(identity: Identity, id: string) {
     const asset = await this.game.db.assetArtifact.findFirst({ where: { id: resourceId(id), content: { status: 'ready', appearance: { pet: { player: { accountId: identity.accountId } } } } } });
     if (!asset) throw new ApiError(404, 'ASSET_NOT_FOUND', 'Asset was not found');
-    const blob = await this.game.db.petArtBlob.findFirst({ where: { id, accountId: identity.accountId }, select: { bytes: true } });
-    const bytes = blob ? Buffer.from(blob.bytes) : await readFile(join(this.root, identity.accountId, id + '.png'));
+    const blob = await this.game.db.petArtBlob.findFirst({ where: { id, accountId: identity.accountId }, select: { objectKey: true } });
+    const bytes = await this.objects.get(identity.accountId,blob?.objectKey ?? id + '.png');
     if (createHash('sha256').update(bytes).digest('hex') !== asset.sha256) throw new ApiError(503, 'ASSET_CORRUPT', 'Asset could not be verified');
     return bytes;
   }

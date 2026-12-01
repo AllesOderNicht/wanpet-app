@@ -18,7 +18,7 @@ export class ImageController {
   @Get('media/:id/content') async content(@Req() req: Request, @Param('id') id: string, @Query('preview') preview = '0', @Res() res: { setHeader(k: string, v: string): void; send(body: Buffer): void }) {
     if (!['0', '1'].includes(preview)) throw new ApiError(400, 'INVALID_INPUT', 'Invalid image variant');
     const asset = await this.images.asset(await this.identity(req), resourceId(id));
-    let data: Buffer; try { data = await this.images.store.read(asset.id, preview === '1'); } catch { throw new ApiError(503, 'IMAGE_FILE_UNAVAILABLE', 'Image is temporarily unavailable'); }
+    let data: Buffer; try { data = await this.images.store.read(asset.id, preview === '1',asset.accountId!); } catch { throw new ApiError(503, 'IMAGE_FILE_UNAVAILABLE', 'Image is temporarily unavailable'); }
     const png = data.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
     res.setHeader('Content-Type', png ? 'image/png' : 'image/jpeg'); res.setHeader('Content-Disposition', `inline; filename="image.${png ? 'png' : 'jpg'}"`); res.setHeader('Cache-Control', 'no-store'); res.send(data);
   }

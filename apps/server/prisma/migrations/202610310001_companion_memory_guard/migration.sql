@@ -1,1 +1,0 @@
-ALTER TABLE "ChatTurn" ADD COLUMN "memorySuppressed" BOOLEAN NOT NULL DEFAULT false;

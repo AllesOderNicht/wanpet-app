@@ -97,7 +97,7 @@ test('image-context memory uses the owner’s whole statement, retaining attribu
 test('chat accepts bounded text and only explicitly configured models', () => {
   assert.equal(chatText('  你好  '), '你好');
   assert.throws(() => chatText('a'.repeat(4001))); assert.throws(() => resourceId('../me'));
-  const base = { NODE_ENV: 'test', PORT: '0', DATABASE_URL: 'postgresql://localhost/wanpet_test', CLIENT_ORIGIN: 'http://localhost:5173' };
+  const base = { NODE_ENV: 'test', PORT: '0', DATABASE_URL: 'mysql://localhost/wanpet_test', CLIENT_ORIGIN: 'http://localhost:5173' };
   assert.equal(loadConfig(base).chat, undefined);
   const configured = loadConfig({ ...base, TOKEN_HUB_API_KEY: 'synthetic', PET_CHAT_ENABLED: 'true' });
   assert.equal(configured.chat?.model, 'claude-haiku-5.5'); assert.equal(configured.chat?.dailyTurns, 100);

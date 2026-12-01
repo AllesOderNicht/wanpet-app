@@ -5,7 +5,7 @@ import { digest, idempotencyKey, object, password, Passwords, RateLimits, userna
 import { rollTripRewards, startTripRequest, storedRewards, TEST_TRIP, tripId, tripView } from '../src/travel';
 
 test('configuration validates secrets without including them in errors', () => {
-  const env = { NODE_ENV: 'test', DATABASE_URL: 'postgresql://user:private@localhost/wanpet_test', CLIENT_ORIGIN: 'http://localhost:5173', PORT: '0' };
+  const env = { NODE_ENV: 'test', DATABASE_URL: 'mysql://user:private@localhost/wanpet_test', CLIENT_ORIGIN: 'http://localhost:5173', PORT: '0' };
   assert.equal(loadConfig(env).port, 0);
   for (const patch of [{ DATABASE_URL: '' }, { PORT: 'NaN' }, { HOST: '0.0.0.0' }, { CLIENT_ORIGIN: '*' }, { CLIENT_ORIGIN: 'http://public.example' }, { NODE_ENV: '' }]) assert.throws(() => loadConfig({ ...env, ...patch }));
   const memory = { ...env, TOKEN_HUB_API_KEY: 'test-chat', PET_CHAT_ENABLED: 'true', MEM0_DATABASE_URL: 'postgresql://localhost/memory' };

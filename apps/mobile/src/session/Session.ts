@@ -2,21 +2,27 @@ import type {AuthResponse, PlayerSnapshot, RewardLine, CatLifeView, CatLifeReque
 import {CHAT_FACE_HEADER, CHAT_FACE_VERSION} from '../../../../packages/contracts/src/index';
 import * as wire from './wire';
 import * as companionWire from './companion-wire';
+import * as lifeWire from './lifetime-wire';
+import type {PetBirthInput, PetBirthView, PetAppearanceView, PetLifetimeView, LifetimeCareRequest, LifeEventCard, LifeEventAction} from '../../../../packages/contracts/src/index';
 import type {CompanionSnapshot,EnvironmentRequest,EnvironmentView,ContentManifest,LatestUtterance} from '../../../../packages/contracts/src/index';
 import {ChatTurnWatcher,ChatStreamRegistry,type ChatStreamTransport,type ChatWatchCallbacks,type ChatDiagnostic} from './chat-stream';
 import * as chatWire from './chat-wire';
+import {watchLifeEventStream, type LifeEventTransport} from './life-event-stream';
 type UtteranceAck={accountId:string;petId:string;id:string;key:string};
 export type Pending = {accountId: string; operation: 'initialize' | 'start' | 'claim'; path: string; body: Record<string, unknown>; key: string};
 export type SessionState = {
   account: AuthResponse['account'] | null; snapshot: PlayerSnapshot | null; pending: Pending | 'invalid' | null;
   busy: boolean; online: boolean; error: string | null; rewards: RewardLine[]; life?: CatLifeView | null;
   restoring: boolean; restorePending: boolean;
+  birth?: PetBirthView; lifetime?: PetLifetimeView; appearance?: PetAppearanceView | null; appearancePaths?: string[];
+  monthArt?: lifeWire.MonthArt[]; eventCards?: LifeEventCard[]; eventsBefore?: string | null; worldError?: boolean;
   utteranceState?:LatestUtterance|null;
   companion?:CompanionSnapshot|null; contentPaths?:string[]; contentLoading?:boolean; contentError?:boolean; environmentPending?:boolean;
   chatPending?: boolean; lastClaimTripId?: string; petPending?: boolean; petBusy?: boolean; petError?: string | null; profile?: PetProfileView | null;
 };
 export interface Journal {read(key: string): Promise<string | null>; write(key: string, value: string): Promise<void>; remove(key: string): Promise<void>}
 type Result = {status: number; body?: unknown; code?: string};
+const compareEvents = (a: LifeEventCard, b: LifeEventCard) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id);
 export class Session {
   state: SessionState = {account: null, snapshot: null, pending: null, busy: false, online: false, error: null, rewards: [], restoring: true, restorePending: false};
   private token = '';
@@ -34,8 +40,11 @@ export class Session {
   private utteranceRefreshing=false;
   private handledUtterances=new Set<string>();
   private queuedUtteranceAcks=new Set<string>();
+  private stopEventStream?: () => void;
+  private eventStreamReady = false;
+  private eventSequence = 0;
   private readonly chatStreams:ChatStreamRegistry;
-  constructor(private options: {baseURL: string; development: boolean; journal: Journal; credentials: Journal; key: () => string; now: () => number; fetch: typeof fetch; chatStream?:ChatStreamTransport; chatDiagnostic?:(value:ChatDiagnostic)=>void; saveImage?:(imageId:string,token:string)=>Promise<void>; cacheAsset?:(url:string,token:string,accountId:string,version:string,hash:string,bytes:number)=>Promise<string>}) {
+  constructor(private options: {baseURL: string; development: boolean; journal: Journal; credentials: Journal; key: () => string; now: () => number; fetch: typeof fetch; chatStream?:ChatStreamTransport; lifeEventStream?:LifeEventTransport; chatDiagnostic?:(value:ChatDiagnostic)=>void; saveImage?:(imageId:string,token:string)=>Promise<void>; cacheAsset?:(url:string,token:string,accountId:string,version:string,hash:string,bytes:number)=>Promise<string>}) {
     if (!wire.endpointAllowed(options.baseURL, options.development)) throw new Error('INVALID_ENDPOINT');
     this.chatStreams=new ChatStreamRegistry((id,callbacks,seed,minimumAttempt)=>{
       if(!this.state.account||!this.state.snapshot||!this.token)throw new Error('UNAUTHENTICATED');
@@ -152,8 +161,7 @@ export class Session {
     return true;
   }
   private async openAccount(account: AuthResponse['account'], epoch: number) {
-    this.companionBusy=false;this.clockBase=0;this.companionRtt=Infinity;this.deviceSessionId='';
-    this.set({account, snapshot: null, pending: null, online: true, restoring: false, restorePending: false, rewards: [], lastClaimTripId: undefined, life: null, companion:null, utteranceState:null, contentPaths:[], contentLoading:false, contentError:false, environmentPending:false, chatPending: false, petPending: false, petBusy: false, petError: null, profile: null});
+    this.resetAccountState(account, null);
     const pending = await this.readPending();
     if (epoch !== this.generation) return false;
     this.set({busy: false, pending, error: pending === 'invalid' ? 'STORAGE' : null});
@@ -171,9 +179,10 @@ export class Session {
     this.refreshing = false;
     const trailing = this.refreshQueued; this.refreshQueued = false;
     try {
-      if (result.code === 'PLAYER_NOT_INITIALIZED' && initialize) {
-        if (!this.state.pending) await this.mutate('initialize', '/me/initialize', {});
-        else if (this.state.pending !== 'invalid' && this.state.pending.operation === 'initialize') await this.retryPending();
+      if (result.code === 'PLAYER_NOT_INITIALIZED') {
+        // Reconcile an operation journaled by an older client, but new accounts choose their own pet.
+        if (initialize && this.state.pending && this.state.pending !== 'invalid' && this.state.pending.operation === 'initialize') await this.retryPending();
+        else await this.readBirth();
         return;
       }
       if (result.code || !this.ownedSnapshot(result.body)) {
@@ -184,7 +193,7 @@ export class Session {
         // A successful read resolves a read outage, but not an unknown write outcome.
         const recovered = this.state.error === 'NETWORK' && !this.state.pending;
         this.set({online: true, ...(recovered ? {error: null} : {})});
-        await this.refreshCompanion();
+        if (!this.state.lifetime?.diedAt) await this.refreshCompanion();
       }
     } finally {
       // A chat tool may commit after the in-flight read started. Coalesce requests, never drop that newer read.
@@ -431,6 +440,169 @@ export class Session {
     });
     this.environmentQueue=task.catch(()=>{});return task;
   }
+  private lifeWrites = new Set<string>();
+  private worldReads = new Set<string>();
+  private async readBirth() {
+    const epoch = this.generation;
+    const result = await this.request('/me/pet-birth');
+    if (epoch !== this.generation) return;
+    if (result.status === 401) {await this.expire(); return;}
+    if (result.code || !lifeWire.birth(result.body)) {
+      this.set({error: result.code ?? 'INVALID_RESPONSE', online: result.status > 0});
+      return;
+    }
+    this.set({birth: result.body, error: null, online: true});
+  }
+
+  private async lifetimeWrite<T>(path: string, body: unknown, validate: (value: unknown) => value is T, encode?: () => unknown): Promise<T> {
+    if (!this.token || !this.state.account) throw new Error('UNAUTHENTICATED');
+    const epoch = this.generation;
+    const scope = this.journalKey() + ':life:' + path;
+    if (this.lifeWrites.has(scope)) throw new Error('PET_BUSY');
+    this.lifeWrites.add(scope);
+    try {
+      const serialized = JSON.stringify(body);
+      const saved = await this.options.journal.read(scope);
+      const receipt: unknown = saved === null ? {key: this.options.key(), serialized, payload: encode ? JSON.stringify(encode()) : serialized} : JSON.parse(saved);
+      if (!wire.record(receipt) || typeof receipt.key !== 'string' || !/^[A-Za-z0-9_-]{16,128}$/.test(receipt.key) || typeof receipt.serialized !== 'string') throw new Error('STORAGE');
+      if (saved === null) await this.options.journal.write(scope, JSON.stringify(receipt));
+      if (epoch !== this.generation) throw new Error('ACCOUNT_CHANGED');
+      // After a lost response, reconcile the original command before accepting a different choice.
+      const result = await this.request(path, 'POST', JSON.parse(typeof receipt.payload === 'string' ? receipt.payload : receipt.serialized), receipt.key);
+      if (epoch !== this.generation) throw new Error('ACCOUNT_CHANGED');
+      if (result.status === 401) { await this.expire(); throw new Error('UNAUTHENTICATED'); }
+      const valid = !result.code && validate(result.body);
+      const declined = result.code === 'BIRTH_ROLLOUT_PAUSED' || result.status >= 400 && result.status < 500 && result.status !== 429 && result.code !== 'INVALID_RESPONSE';
+      if (valid || declined) await this.options.journal.remove(scope);
+      if (epoch !== this.generation) throw new Error('ACCOUNT_CHANGED');
+      if (!valid) throw new Error(result.code ?? 'INVALID_RESPONSE');
+      if (receipt.serialized !== serialized) throw new Error('PREVIOUS_ACTION_CONFIRMED');
+      return result.body as T;
+    } finally { this.lifeWrites.delete(scope); }
+  }
+  async submitBirth(input?: PetBirthInput) {
+    const birth = await this.lifetimeWrite('/me/pet-birth' + (input ? '' : '/retry'), input ?? {}, lifeWire.birth);
+    this.set({birth, online: true}); if (birth.status === 'ready') await this.refresh();
+  }
+  watchLifeEvents() {
+    this.stopEventStream?.();
+    const petId = this.state.snapshot?.pet.id, accountId = this.state.account?.id, epoch = this.generation;
+    if (!this.options.lifeEventStream || !petId || !accountId || !this.token) return;
+    const current = () => this.generation === epoch && this.state.account?.id === accountId && this.state.snapshot?.pet.id === petId;
+    this.stopEventStream = watchLifeEventStream(this.options.lifeEventStream, {
+      petId, token:this.token, key:this.options.key, current, expire:() => { void this.expire('UNAUTHENTICATED'); },
+      ready:ready => { this.eventStreamReady = ready; },
+      snapshot:(cards, before) => this.applyEventPage(cards, before, false),
+      update:card => this.applyEventUpdate(card),
+      remove:id => {
+        const cards = this.state.eventCards ?? [];
+        const retained = cards.filter(card => card.id !== id || card.status === 'resolved' || card.status === 'closed');
+        if (retained.length !== cards.length) { this.eventSequence++; this.set({eventCards:retained}); }
+      },
+    });
+    return this.stopEventStream;
+  }
+  private applyEventUpdate(card: LifeEventCard) {
+    const cards = this.state.eventCards ?? [], prior = cards.find(item => item.id === card.id);
+    if (prior && prior.revision >= card.revision) return;
+    this.eventSequence++;
+    const eventCards = cards.filter(item => item.id !== card.id).concat(card).sort(compareEvents);
+    this.set({eventCards});
+  }
+  private applyEventPage(cards: LifeEventCard[], before: string | null, more: boolean) {
+    const existing = new Map((this.state.eventCards ?? []).map(card => [card.id, card]));
+    if (!more) {
+      const currentIds = new Set(cards.map(card => card.id));
+      for (const [id, card] of existing) if ((card.status === 'open' || card.status === 'responding') && !currentIds.has(id)) existing.delete(id);
+    }
+    for (const card of cards) if ((existing.get(card.id)?.revision ?? -1) < card.revision) existing.set(card.id, card);
+    const eventCards = [...existing.values()].sort(compareEvents);
+    const last = this.state.eventCards?.at(-1);
+    const pageIncludesTail = !last || !existing.has(last.id) || cards.some(card => card.id === last.id);
+    this.eventSequence++;
+    this.set({eventCards, ...(more || pageIncludesTail ? {eventsBefore:before} : {})});
+  }
+  async readLifeEvents(more = false) {
+    const petId = this.state.snapshot?.pet.id, sequence = this.eventSequence, epoch = this.generation;
+    if (!petId || more && !this.state.eventsBefore) return;
+    const cursor = more ? this.state.eventsBefore : null;
+    const data = await this.chatRead('/me/pets/' + petId + '/events' + (cursor ? '?before=' + encodeURIComponent(cursor) : ''));
+    if (epoch !== this.generation || this.state.snapshot?.pet.id !== petId) return;
+    if (!lifeWire.events(data, petId)) throw new Error('INVALID_RESPONSE');
+    const cards = lifeWire.surfaceCards(data.snapshot);
+    if (sequence !== this.eventSequence && !more) {
+      // A slower snapshot can still advance a known revision, but cannot resurrect a removed card.
+      const known = new Set(this.state.eventCards?.map(card => card.id));
+      for (const card of cards) if (known.has(card.id)) this.applyEventUpdate(card);
+      return;
+    }
+    this.applyEventPage(cards, data.snapshot.before, more);
+  }
+  async respondLifeEvent(card: LifeEventCard, response: {optionId: string} | {text: string}) {
+    const id = this.state.snapshot?.pet.id;
+    if (!id || !lifeWire.uuid(card.id)) throw new Error('INVALID_INPUT');
+    try {
+      const context = {expectedRevision: card.revision, ...response};
+      const result = await this.lifetimeWrite('/me/pets/' + id + '/events/' + card.id + '/respond', context,
+        (v): v is {value:LifeEventCard} => wire.record(v) && v.type === 'CUSTOM' && v.name === 'wanpet.life-event.updated' && lifeWire.eventCard(v.value) && v.value.id === card.id,
+        (): LifeEventAction => ({version:'v0.9.1',action:{name:'respond',surfaceId:card.id,sourceComponentId:'root',timestamp:new Date().toISOString(),context}}));
+      if (this.state.snapshot?.pet.id === id) this.applyEventUpdate(result.value);
+    } finally {if (this.state.snapshot?.pet.id === id) await this.readLifeEvents().catch(() => {});}
+  }
+  async lifetimeCare(body: LifetimeCareRequest) {
+    const id = this.state.snapshot?.pet.id;
+    if (!id) throw new Error('UNAUTHENTICATED');
+    try {
+      const lifetime = await this.lifetimeWrite('/me/pets/' + id + '/lifetime/care', body, (v): v is PetLifetimeView => lifeWire.lifetime(v, id));
+      const old=this.state.lifetime;
+      if (!old || (!old.diedAt || lifetime.diedAt) && Date.parse(old.serverNow) <= Date.parse(lifetime.serverNow)) this.set({lifetime});
+    } finally {if (this.state.snapshot?.pet.id === id) await this.refreshPetWorld();}
+  }
+  async refreshPetWorld() {
+    const id = this.state.snapshot?.pet.id, owner = this.state.account?.id, epoch = this.generation;
+    if (!id || !owner || !this.token || this.worldReads.has(id)) return;
+    this.worldReads.add(id);
+    try {
+      const prefix = '/me/pets/' + id;
+      const results = await Promise.allSettled([
+        this.chatRead(prefix + '/lifetime').then(v => {
+          if (epoch !== this.generation) return;
+          if (!lifeWire.lifetime(v,id)) throw new Error('INVALID_RESPONSE');
+          const old = this.state.lifetime;
+          if (!old || (!old.diedAt || v.diedAt) && Date.parse(old.serverNow) <= Date.parse(v.serverNow)) this.set({lifetime:v});
+        }),
+        this.eventStreamReady ? Promise.resolve() : this.readLifeEvents(),
+        this.chatRead(prefix + '/appearance').then(async v => {
+          if (epoch !== this.generation) return;
+          if (!lifeWire.appearance(v,id)) throw new Error('INVALID_RESPONSE');
+          const a = v.appearance;
+          if (this.state.appearance?.appearanceVersionId !== a?.appearanceVersionId || this.state.appearance === undefined) this.set({appearance:a, appearancePaths:[]});
+          else if (a && JSON.stringify(this.state.appearance?.expressions) !== JSON.stringify(a.expressions)) this.set({appearance:a});
+          if (!a || this.state.appearancePaths?.length || !this.options.cacheAsset) return;
+          const token = this.token, cache = this.options.cacheAsset;
+          const paths = await Promise.all(a.action.artifacts.map(asset => cache(this.options.baseURL + '/me/content-assets/' + asset.id, token, owner, a.action.contentVersionId, asset.sha256, asset.bytes)));
+          if (epoch === this.generation && this.state.appearance?.appearanceVersionId === a.appearanceVersionId) this.set({appearancePaths:paths});
+        }),
+      ]);
+      if (epoch === this.generation) this.set({worldError: results.some(result => result.status === 'rejected')});
+    } finally {this.worldReads.delete(id);}
+  }
+  async readMonthArt() {
+    const id = this.state.snapshot?.pet.id;
+    if (!id) return;
+    const response = await this.chatRead('/me/pets/' + id + '/appearances');
+    if (this.state.snapshot?.pet.id !== id) return;
+    if (!lifeWire.monthArt(response,id)) throw new Error('INVALID_RESPONSE');
+    this.set({monthArt:response.months});
+  }
+  personalArtSource(path: string) {
+    const view = this.state.appearance;
+    if (!this.token) throw new Error('INVALID_INPUT');
+    const permitted = path === view?.posterPath || path === view?.gifPath || Object.values(view?.expressions ?? {}).some(art => art.gifPath === path || art.posterPath === path)
+      || this.state.monthArt?.some(art => art.posterPath === path || art.gifPath === path);
+    if (!permitted) throw new Error('INVALID_INPUT');
+    return {uri:this.options.baseURL + path, headers:{Authorization:'Bearer ' + this.token}, cache:'reload' as const};
+  }
   async refreshPet() {
     if(this.state.companion)return this.refreshCompanion();
     const epoch=this.generation;if(!this.token)return;
@@ -489,7 +661,11 @@ export class Session {
     this.lifeQueue=task.catch(()=>{});return task;
   }
   private chatPath(path:unknown):path is string {return typeof path==='string'&&/^\/me\/pet\/(chat(?:\/[a-f0-9-]{36}\/(?:stop|retry|delete))?|images\/[a-f0-9-]{36}\/(?:confirm|retry|cancel)|memories\/(?:clear|[a-f0-9-]{36}\/(?:update|delete)))$/.test(path);}
-  private closeChatStreams(){this.chatStreams.clear();}
+  private closeChatStreams(){
+    this.stopEventStream?.();
+    this.stopEventStream = undefined;
+    this.chatStreams.clear();
+  }
   subscribeChat=(listener:()=>void)=>this.chatStreams.subscribe(listener);
   getChatSnapshot=()=>this.chatStreams.getSnapshot();
   openChatView(active=true){return this.chatStreams.openView(active);}
@@ -569,9 +745,23 @@ export class Session {
   }
   private async expire(error: string | null = null) {
     this.closeChatStreams();
-    const epoch = ++this.generation; this.token = ''; this.refreshing = false;this.refreshQueued=false;this.companionBusy=false;this.clockBase=0;this.companionRtt=Infinity;this.deviceSessionId='';
-    this.set({account: null, snapshot: null, pending: null, busy: false, online: false, error, restoring: false, restorePending: false, rewards: [], lastClaimTripId: undefined, life: null, companion:null, utteranceState:null, contentPaths:[], contentLoading:false, contentError:false, environmentPending:false, chatPending:false, petPending:false, petBusy:false, petError:null, profile:null});
+    const epoch = ++this.generation; this.token = '';
+    this.resetAccountState(null, error);
     try {await this.credentialTask(() => this.options.credentials.remove(this.credentialKey()));}
     catch {if (epoch === this.generation) this.set({error: 'CREDENTIAL_STORAGE', restorePending: true});}
+  }
+  private resetAccountState(account: SessionState['account'], error: string | null) {
+    this.refreshing = false;
+    this.refreshQueued = false;
+    this.companionBusy = false;
+    this.clockBase = 0;
+    this.companionRtt = Infinity;
+    this.deviceSessionId = '';
+    // Replacing the state also drops every optional pet, asset and memory field.
+    this.state = {account, snapshot: null, pending: null, busy: !!account, online: !!account, error,
+      restoring: false, restorePending: false, rewards: [], life: null, companion: null, profile: null,
+      utteranceState: null, contentPaths: [], contentLoading: false, contentError: false, petError: null,
+      environmentPending: false, chatPending: false, petPending: false, petBusy: false, worldError: false};
+    this.listeners.forEach(listener => listener());
   }
 }

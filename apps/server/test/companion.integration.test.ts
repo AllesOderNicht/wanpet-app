@@ -326,7 +326,7 @@ test('server-owned companion acceptance', { timeout: 60000 }, async t => {
       await workflow.review(row.id, manifest.artifacts[0]!.sha256, true);
       assert.equal((await workflow.get(identity, row.id)).canUseNow, true);
       assert.equal(await db.petCapability.count({ where: { contentVersionId: content.id } }), 1);
-      assert.ok((await workflow.artifact(identity, manifest.artifacts[0]!.id)).equals(await readFile(join(root, 'companion-assets', identity.accountId, manifest.artifacts[0]!.id + '.png'))));
+      assert.ok((await workflow.artifact(identity, manifest.artifacts[0]!.id)).equals(await readFile(join(root, 'wanpet-app', 'accounts', identity.accountId, manifest.artifacts[0]!.id + '.png'))));
       behavior = 'shy_tail_hug';
       const result = await companion.decide(identity.accountId, petId, { key: 'chat:dynamic', intent: '表演新表情', turnId: turn.id, cursor: await memory.cursor(identity.accountId) }, identity);
       assert.equal(result.status, 'applied'); assert.equal((await companion.snapshot(identity, petId)).content!.contentVersionId, content.id);

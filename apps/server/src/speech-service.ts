@@ -52,7 +52,7 @@ export class SpeechService implements OnModuleInit, OnModuleDestroy {
     let retained = false;
     try {
     const result = await this.game.mutate(identity, key, 'speech.submit', input, async tx => {
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('wanpet:speech-capacity'))`;
+      await tx.$queryRaw`SELECT name FROM TransactionLock WHERE name='speech' FOR UPDATE`;
       if (await tx.speechJob.count({ where: { status: { in: ['queued', 'running'] } } }) >= 4 || await tx.speechJob.count({ where: { accountId: identity.accountId, status: { in: ['queued', 'running'] } } }) >= 1) throw new ApiError(429, 'ASR_BUSY', 'A recording is already being recognized');
       const job = await tx.speechJob.create({ data: { accountId: identity.accountId } });
       return { status: 202, body: { id: job.id } };

@@ -18,7 +18,7 @@ if (!url || !/^wanpet_test(?:_[a-z0-9]+)?$/.test(new URL(url).pathname.slice(1))
 const json = (value: unknown) => value as Prisma.InputJsonValue;
 const food = (snapshot: PlayerSnapshot) => snapshot.inventory.find(item => item.itemId === 'test_food')?.quantity ?? 0;
 
-test('pet profile, care and v2 life PostgreSQL/HTTP acceptance', { timeout: 60000 }, async t => {
+test('pet profile, care and v2 life MySQL/HTTP acceptance', { timeout: 60000 }, async t => {
   const app = await createApp(loadConfig({ NODE_ENV: 'test', DATABASE_URL: url, PORT: '0', CLIENT_ORIGIN: 'http://localhost:5173' }));
   await app.listen(0, '127.0.0.1');
   const game = app.get(GameService), db = app.get(Database), cats = app.get(CatLifeService), chats = app.get(ChatService), jev = app.get(JevDecisions);

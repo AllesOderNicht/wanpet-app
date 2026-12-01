@@ -4,7 +4,7 @@
 
 ## 技术边界
 
-React Native 负责应用页面、导航、账号会话、网络与待确认操作持久化；嵌入式 LibGodot 4.5.1 负责 2D 场景、完整 Sprite 动画、寻路和宠物互动。JSON 是房间布局唯一来源。RN 通过少量状态/场景命令和事件与 Godot 通信，不跨桥逐帧驱动动画。独立 Godot 4.7.2 客户端和 React/PixiJS 历史预览保留为对照。当前移动端的构建和验收见 [RN 迁移记录](rn-migration.md)。Node/NestJS 提供 HTTPS API；PostgreSQL + Prisma 保存权威状态。共享 contracts 只表达协议；game-core 仅放显式输入、确定性纯逻辑与公共配置类型。客户端包中不放奖励随机种子、AI 凭据、管理接口或数据库访问。
+React Native 负责应用页面、导航、账号会话、网络与待确认操作持久化；嵌入式 LibGodot 4.5.1 负责 2D 场景、完整 Sprite 动画、寻路和宠物互动。JSON 是房间布局唯一来源。RN 通过少量状态/场景命令和事件与 Godot 通信，不跨桥逐帧驱动动画。独立 Godot 4.7.2 客户端和 React/PixiJS 历史预览保留为对照。当前移动端的构建和验收见 [RN 迁移记录](rn-migration.md)。Node/NestJS 提供 HTTPS API；MySQL/InnoDB + Prisma 保存权威状态。共享 contracts 只表达协议；game-core 仅放显式输入、确定性纯逻辑与公共配置类型。客户端包中不放奖励随机种子、AI 凭据、管理接口或数据库访问。
 
 Redis/队列不是 MVP 的必需条件。旅程到期通过数据库时间与查询/领取时的惰性判定完成，不依赖常驻定时器；后续队列可处理推送和 AI 叙事，但必须允许重试且不能直接重复发奖。
 

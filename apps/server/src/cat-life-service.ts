@@ -52,7 +52,7 @@ export class CatLifeService {
       // Existing replies used the old profile. Guard rejects their late text/tool writes.
       const room = await tx.chatRoom.findUnique({ where: { petId: current.pet.id } });
       if (room) {
-        await tx.$queryRaw`SELECT "petId" FROM "ChatRoom" WHERE "petId"=${current.pet.id}::uuid FOR UPDATE`;
+        await tx.$queryRaw`SELECT \`petId\` FROM \`ChatRoom\` WHERE \`petId\`=${current.pet.id} FOR UPDATE`;
         await tx.chatTurn.updateMany({ where: { petId: current.pet.id, status: { in: ['queued', 'running'] } }, data: { status: 'cancelled', reply: '', error: 'CHAT_CONTEXT_CHANGED' } });
       }
       return { status: 200, body: { ...current.profile, ...data, nickname: input.nickname, petId: current.pet.id, updatedAt: new Date(current.now).toISOString() } };
@@ -106,7 +106,7 @@ export class CatLifeService {
       if (current.pet.id !== preview.pet.id) throw new ApiError(409, 'PET_NOT_ACTIVE', 'The active companion changed');
       await assertPetAlive(tx, current.pet.id);
       const room = await tx.chatRoom.findUnique({ where: { petId: current.pet.id } });
-      if (room) await tx.$queryRaw`SELECT "petId" FROM "ChatRoom" WHERE "petId"=${current.pet.id}::uuid FOR UPDATE`;
+      if (room) await tx.$queryRaw`SELECT \`petId\` FROM \`ChatRoom\` WHERE \`petId\`=${current.pet.id} FOR UPDATE`;
       const epoch = (await tx.chatRoom.findUnique({ where: { petId: current.pet.id } }))?.epoch ?? 0;
       if (epoch !== context.epoch || current.profile.revision !== context.profileRevision) selection = undefined;
       if (current.revision !== input.expectedRevision) {
@@ -126,7 +126,7 @@ export class CatLifeService {
       if (current.home && current.state.intent?.id === input.intentId && ['started', 'complete', 'blocked'].includes(input.event)) {
         const completed = input.event === 'complete' && next.memories[0]?.id !== current.state.memories[0]?.id;
         if (input.event !== 'complete' || completed) {
-          const turns = await tx.chatTurn.findMany({ where: { petId: current.pet.id, hidden: false, invitation: { path: ['intentId'], equals: input.intentId } } });
+          const turns = await tx.chatTurn.findMany({ where: { petId: current.pet.id, hidden: false, invitation: { path: '$.intentId', equals: input.intentId } } });
           for (const turn of turns) {
             const invitation = { ...(turn.invitation as unknown as PetInvitation), stage: input.event === 'started' ? 'started' : completed ? 'completed' : 'blocked', life: view };
             await tx.chatTurn.update({ where: { id: turn.id }, data: { invitation: invitation as unknown as Prisma.InputJsonValue } });
@@ -140,7 +140,7 @@ export class CatLifeService {
       }
       // A room change, trip or new decision can supersede an accepted invitation before completion.
       if (current.state.intent && current.state.intent.id !== next.intent?.id) {
-        const superseded = await tx.chatTurn.findMany({ where: { petId: current.pet.id, hidden: false, invitation: { path: ['intentId'], equals: current.state.intent.id } } });
+        const superseded = await tx.chatTurn.findMany({ where: { petId: current.pet.id, hidden: false, invitation: { path: '$.intentId', equals: current.state.intent.id } } });
         for (const turn of superseded) {
           const previous = turn.invitation as unknown as PetInvitation;
           if (!['requested', 'started'].includes(previous.stage)) continue;

@@ -43,7 +43,7 @@
 - `assets/room.png`、`courtyard.png`、`bundle.png`：内置 image_gen 新制素材；提示词在 `assets/generated-prompts.json`，并写入对应 PNG 元数据。
 - `assets/provenance.json`：来源清单；明信片与道具复用已有项目美术。
 - `review/visual-concept.png`：完整界面视觉概念，尚未获用户视觉批准；其文字、数量不覆盖交互稿的实际状态规则。
-- `review/*.png`：原型真实浏览器截图，包含 8 个主要界面与状态、小屏检查。
+- `review/` 保留画廊使用的八张页面截图。
 - `review/verification.json`：实际执行的交互检查。
 
 ## 验证与边界

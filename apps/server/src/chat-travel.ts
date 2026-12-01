@@ -48,10 +48,10 @@ export class ChatTravel {
   private async admittedTurn(tx: Transaction, petId: string, before = Number.MAX_SAFE_INTEGER) {
     // Receipt survives message hiding/event deletion, so deleting an intervening reply cannot revive consent.
     const rows = await tx.$queryRaw<Array<{ turnId: string }>>`
-      SELECT c."turnId" FROM "CompanionToolCall" c JOIN "ChatTurn" t ON t.id=c."turnId"
-      WHERE t."petId"=${petId}::uuid AND t.origin='user' AND c.name='__chat_admission'
-        AND (c.result->>'sequenceId')::bigint < ${before}::bigint
-      ORDER BY (c.result->>'sequenceId')::bigint DESC LIMIT 1`;
+      SELECT c.\`turnId\` FROM \`CompanionToolCall\` c JOIN \`ChatTurn\` t ON t.id=c.\`turnId\`
+      WHERE t.\`petId\`=${petId} AND t.origin='user' AND c.name='__chat_admission'
+        AND CAST(JSON_UNQUOTE(JSON_EXTRACT(c.result, '$.sequenceId')) AS UNSIGNED) < ${before}
+      ORDER BY CAST(JSON_UNQUOTE(JSON_EXTRACT(c.result, '$.sequenceId')) AS UNSIGNED) DESC LIMIT 1`;
     return rows[0] ? tx.chatTurn.findUnique({ where: { id: rows[0].turnId } }) : null;
   }
 
@@ -84,7 +84,7 @@ export class ChatTravel {
     const args = name === 'propose_trip' ? object(input, ['loadoutItemIds']) : object(input, ['proposalId']);
     const requestHash = digest(JSON.stringify(args));
     return this.game.db.$transaction(async tx => {
-      await tx.$queryRaw`SELECT id FROM "Account" WHERE id=${identity.accountId}::uuid FOR UPDATE`;
+      await tx.$queryRaw`SELECT id FROM \`Account\` WHERE id=${identity.accountId} FOR UPDATE`;
       const turn = await this.guard(tx, identity, original);
       const prior = await tx.companionToolCall.findUnique({ where: { turnId_callId: { turnId: turn.id, callId } } });
       if (prior) {

@@ -24,7 +24,7 @@ Godot 默认连接 http://127.0.0.1:3100/v1；通过 WANPET_API_BASE_URL 覆盖�
 
 本次本机新增两个独立数据库：wanpet_test_godot 用于会临时创建故障触发器的集成测试；wanpet_test_godotplay 用于可视化操作与测试存档。数据库注释标记本任务归属，不访问原有其他数据库。本机 PostgreSQL 为 14.18；CI 配置为 PostgreSQL 17，CI 尚未推送运行。
 
-本机专用连接配置已写入被 Git 忽略的 .env.godot。以后可直接运行 npm run dev:server:godot 启动这一独立测试后端；不要与已在 3100 端口运行的同一服务重复启动。
+本机专用连接配置已写入被 Git 忽略的 根目录 .env。以后可直接运行 npm run dev:server:godot 启动这一独立测试后端；不要与已在 3100 端口运行的同一服务重复启动。
 
 以你自己的数据库连接配置 DATABASE_URL，再执行：
 
@@ -43,7 +43,7 @@ NODE_ENV=development HOST=127.0.0.1 PORT=3100 CLIENT_ORIGIN=http://localhost:517
 
 PetPack v2 提供四方向待机与各24帧行走（18 fps，32单位/秒），以及睡觉、进食、抚摸回应。各帧分别注册脚底锚点，运行时使用固定角色比例。原 v1 本地导入入口未移植到正式界面。首版只有三花猫，画面外观不改变服务器的 test_species 身份。
 
-全部来源与生成简述见 assets/godot/manifest.json，帧边界与像素哈希记录见 assets/review/godot/frames.json。首次生成的三行动作合图因边缘裁切未采用，保留在 review 中；正式版本使用独立动作图集。像素哈希差异不能代替动作视觉检查。
+全部来源与生成简述见 assets/godot/manifest.json，帧边界与像素哈希记录见 assets/review/godot/frames.json。首次生成的三行动作合图因边缘裁切未采用；正式版本使用独立动作图集。像素哈希差异不能代替动作视觉检查。
 
 ## 页面与数据
 
@@ -69,6 +69,6 @@ EngawaHome 已由 main.gd 正式挂载，不再只是独立预览。主页不再
 
 24帧图集使用 AnimatedSprite2D；旧房间行走新增方向滞回、转向步态相位保持、实际移动速度驱动播放倍率。四方向行走已在后续验收中替换为每方向24帧；重绘与偏移场景导航修复见 design/2026-10-18-ui-study/walk24/README.md。
 
-验证：75项 Godot 回归、34项真实本机后端图形验收、16项视口指针交互检查通过；后者覆盖主入口、菜单、返回、离线状态和小屏触区。截图见 assets/review/engawa-integration。macOS本地调试包为 apps/godot/exports/Wanpet-engawa.zip，未公证、未发布、未做iOS真机验证。
+验证：75项 Godot 回归、34项真实本机后端图形验收、16项视口指针交互检查通过；后者覆盖主入口、菜单、返回、离线状态和小屏触区。macOS本地调试包为 apps/godot/exports/Wanpet-engawa.zip，未公证、未发布、未做iOS真机验证。
 
 2026-10-18 行走升级：新增可选 clip.scale 表示图集像素密度倍率，必须为有限正数且不超过8；不随动画帧变化缩放角色。新图集采用实际透明间距切分，避免尾巴/脚裁切。80项Godot回归和17项图形行走专项通过。导航目标与下一路径点统一使用全局坐标，并验证非零位置的房间。

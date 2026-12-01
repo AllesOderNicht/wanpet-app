@@ -26,7 +26,10 @@ export function ImageTask({session,job,busy,write,onDelete,active=true}:{session
  const aspect=(job.width&&job.height?job.width/job.height:job.image?job.image.width/job.image.height:1);
  const[ratio]=useState(()=>aspect);
  const failed=['failed','unknown','fallback'].includes(job.status);
- const label=job.status==='cancelled'?'已取消':job.status==='unknown'?'结果待确认，重试可能再次计费':failed?'这次没有画好':'';
+ const failureMessage = job.error === 'PET_IMAGE_REFERENCE_UNAVAILABLE' ? '宠物参考图暂不可用。' : '这次没有画好';
+ const label = job.status === 'cancelled' ? '已取消'
+   : job.status === 'unknown' ? '结果待确认，重试可能再次计费'
+   : failed ? failureMessage : '';
  return <View style={styles.task}>
   <View style={[styles.imageFrame,{aspectRatio:ratio}]}>
    {job.image?<Picture session={session} image={job.image} fill download onDelete={onDelete}/>:null}

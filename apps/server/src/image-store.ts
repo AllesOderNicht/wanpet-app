@@ -1,13 +1,16 @@
+import { AccountObjects } from './account-objects';
+import type { Config } from './config';
 import sharp from 'sharp';
 import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { ApiError } from './errors';
 
 export const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 export class ImageStore {
-  constructor(readonly root: string) {}
+  readonly objects: AccountObjects;
+  constructor(readonly root: string, private cos?: Config['cos']) { this.objects = new AccountObjects({mediaRoot:root, cos}); }
   path(id: string, preview = false) {
     if (!uuid.test(id)) throw new ApiError(400, 'INVALID_INPUT', 'Invalid image id');
     return join(this.root, id + (preview ? '.preview.jpg' : '.jpg'));
@@ -23,29 +26,49 @@ export class ImageStore {
       return { data, width: info.width, height: info.height, bytes: data.length };
     } catch (error) { if (error instanceof ApiError) throw error; throw new ApiError(400, 'INVALID_IMAGE', 'Upload a valid JPEG, PNG, WebP or supported HEIC image'); }
   }
-  async save(id: string, normalized: { data: Buffer }) {
-    await mkdir(this.root, { recursive: true, mode: 0o700 });
+  async save(id: string, normalized: { data: Buffer }, owner?: string) {
     const preview = await sharp(normalized.data).resize(640, 640, { fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 78 }).toBuffer();
-    for (const [small, bytes] of [[false, normalized.data], [true, preview]] as const) {
-      const path = this.path(id, small), temp = path + '.' + randomUUID() + '.tmp';
-      try { await writeFile(temp, bytes, { flag: 'wx', mode: 0o600 }); await rename(temp, path); }
-      finally { await rm(temp, { force: true }); }
-    }
+    await this.writeVariant(id, false, normalized.data, owner);
+    await this.writeVariant(id, true, preview, owner);
   }
-  async savePng(id: string, bytes: Buffer) {
+  private async writeVariant(id: string, preview: boolean, bytes: Buffer, owner?: string) {
+    const path = this.path(id, preview);
+    if (this.cos) {
+      if (!owner) throw new Error('Missing media owner');
+      await this.objects.put(owner, basename(path), bytes);
+      return;
+    }
+    await mkdir(this.root, { recursive: true, mode: 0o700 });
+    const temp = path + '.' + randomUUID() + '.tmp';
+    try { await writeFile(temp, bytes, { flag: 'wx', mode: 0o600 }); await rename(temp, path); }
+    finally { await rm(temp, { force: true }); }
+  }
+  async savePng(id: string, bytes: Buffer, owner?: string) {
     const meta = await sharp(bytes, { limitInputPixels: 4_194_304, animated: false }).metadata();
     if (meta.format !== 'png' || !meta.hasAlpha || (meta.pages ?? 1) !== 1 || !meta.width || !meta.height || meta.width > 512 || meta.height > 512) throw new ApiError(400, 'INVALID_IMAGE', 'Invalid transparent expression frame');
     const clean = await sharp(bytes).png().toBuffer();
-    await mkdir(this.root, { recursive: true, mode: 0o700 });
-    for (const small of [false, true]) {
-      const path = this.path(id, small), temp = path + '.' + randomUUID() + '.tmp';
-      try { await writeFile(temp, clean, { flag: 'wx', mode: 0o600 }); await rename(temp, path); }
-      finally { await rm(temp, { force: true }); }
+    await this.writeVariant(id, false, clean, owner);
+    await this.writeVariant(id, true, clean, owner);
+  }
+  async read(id: string, preview = false, owner?: string) {
+    const path = this.path(id, preview);
+    if (!this.cos) return readFile(path);
+    if (!owner) throw new Error('Missing media owner');
+    return this.objects.get(owner, basename(path));
+  }
+  async remove(id: string, owner?: string) {
+    for (const preview of [false, true]) {
+      const path = this.path(id, preview);
+      if (this.cos) {
+        if (!owner) throw new Error('Missing media owner');
+        await this.objects.remove(owner, basename(path));
+      } else {
+        await rm(path, { force: true });
+      }
     }
   }
-  async read(id: string, preview = false) { return readFile(this.path(id, preview)); }
-  async remove(id: string) { await Promise.all([false, true].map(preview => rm(this.path(id, preview), { force: true }))); }
   async cleanOrphans(kept: Set<string>, before: number) {
+    if (this.cos) return;
     const names = await readdir(this.root).catch(() => []);
     for (const name of names) {
       const id = name.slice(0, 36);

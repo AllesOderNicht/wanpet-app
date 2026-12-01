@@ -161,6 +161,8 @@ test('a proposed image waits for confirmation and uncertain outcomes explain pai
  await act(async()=>button('好呀，画一张').props.onPress());expect(write).toHaveBeenCalledWith(`/me/pet/images/${id}/confirm`);
  await act(async()=>mounted!.update(<ImageTask session={f.session} job={{...job,status:'unknown',error:'IMAGE_RESULT_UNKNOWN'}} busy={false} write={write}/>));
  expect(JSON.stringify(mounted!.toJSON())).toContain('重试可能再次计费');expect(button('重新生成图片')).toBeDefined();
+ await act(async()=>mounted!.update(<ImageTask session={f.session} job={{...job,status:'failed',error:'PET_IMAGE_REFERENCE_UNAVAILABLE'}} busy={false} write={write}/>));
+ expect(JSON.stringify(mounted!.toJSON())).toContain('宠物参考图暂不可用');expect(button('重新生成图片')).toBeDefined();
 });
 test.each(['success','failure'] as const)('empty album waits for the first read and distinguishes %s from no postcards',async outcome=>{
  const f=fixture();let finish!:()=>void;

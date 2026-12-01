@@ -1,3 +1,4 @@
+import { fixtureDDL } from './mysql-fixture-ddl';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -11,7 +12,7 @@ import { digest } from '../src/security';
 const url = process.env.TEST_DATABASE_URL;
 if (!url || !/^wanpet_test(?:_[a-z0-9]+)?$/.test(new URL(url).pathname.slice(1))) throw new Error('TEST_DATABASE_URL must name an isolated wanpet_test database');
 
-test('trip economy PostgreSQL and HTTP acceptance', async t => {
+test('trip economy MySQL and HTTP acceptance', async t => {
   const config = loadConfig({ NODE_ENV: 'test', DATABASE_URL: url, PORT: '0', CLIENT_ORIGIN: 'http://localhost:5173' });
   let app = await createApp(config); await app.listen(0, '127.0.0.1');
   let service = app.get(GameService), db = app.get(Database), base = await app.getUrl();
@@ -62,13 +63,12 @@ test('trip economy PostgreSQL and HTTP acceptance', async t => {
       await unchanged();
     });
     await t.test('departure ledger failure rolls trip and all debits back', async () => {
-      await db.$executeRaw`CREATE FUNCTION wanpet_test_fail_departure() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RAISE EXCEPTION ''test departure rollback''; END'`;
-      await db.$executeRaw`CREATE TRIGGER wanpet_test_fail_departure BEFORE INSERT ON "TripLedger" FOR EACH ROW WHEN (NEW.kind = 'DEPARTURE') EXECUTE FUNCTION wanpet_test_fail_departure()`;
+      fixtureDDL(url!, `CREATE TRIGGER wanpet_test_fail_departure BEFORE INSERT ON TripLedger FOR EACH ROW BEGIN IF NEW.kind = 'DEPARTURE' THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='test rollback'; END IF; END`);
       try {
         const result = await request('me/trips', input, auth.accessToken, 'shared_start'); assert.equal(result.status, 500); assert.equal(result.body.code, 'INTERNAL_ERROR');
         await unchanged();
         assert.equal(await db.idempotencyRecord.count({ where: { accountId: auth.account.id, operation: 'trip.start' } }), 0);
-      } finally { await db.$executeRaw`DROP TRIGGER wanpet_test_fail_departure ON "TripLedger"`; await db.$executeRaw`DROP FUNCTION wanpet_test_fail_departure()`; }
+      } finally { fixtureDDL(url!, `DROP TRIGGER wanpet_test_fail_departure`); }
     });
     await t.test('100 concurrent starts create one trip and one debit ledger', async () => {
       const keys = Array.from({ length: 100 }, (_, i) => i < 50 ? 'shared_start' : `start_${i}`);
@@ -124,15 +124,14 @@ test('trip economy PostgreSQL and HTTP acceptance', async t => {
       assert.deepEqual(snapshot.collection, []);
     });
     await t.test('failure at final claim publication rolls inventory, collection, ledger and revision back', async () => {
-      await db.$executeRaw`CREATE FUNCTION wanpet_test_fail_claim() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RAISE EXCEPTION ''test claim rollback''; END'`;
-      await db.$executeRaw`CREATE TRIGGER wanpet_test_fail_claim BEFORE UPDATE ON "Trip" FOR EACH ROW WHEN (NEW."claimedAt" IS NOT NULL) EXECUTE FUNCTION wanpet_test_fail_claim()`;
+      fixtureDDL(url!, `CREATE TRIGGER wanpet_test_fail_claim BEFORE UPDATE ON Trip FOR EACH ROW BEGIN IF NEW.claimedAt IS NOT NULL THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='test rollback'; END IF; END`);
       try {
         const result = await request(`me/trips/${id}/claim`, {}, auth.accessToken, 'shared_claim'); assert.equal(result.status, 500);
         const snapshot = await service.snapshot(identity); assert.equal(snapshot.revision, 2); assert.deepEqual(snapshot.inventory.map(r => r.quantity), [2, 0]); assert.deepEqual(snapshot.collection, []);
         assert.equal(await db.tripLedger.count({ where: { tripId: id, kind: 'CLAIM' } }), 0);
         assert.equal(await db.idempotencyRecord.count({ where: { accountId: auth.account.id, operation: 'trip.claim' } }), 0);
         assert.equal((await db.trip.findUniqueOrThrow({ where: { id } })).claimResponse, null);
-      } finally { await db.$executeRaw`DROP TRIGGER wanpet_test_fail_claim ON "Trip"`; await db.$executeRaw`DROP FUNCTION wanpet_test_fail_claim()`; }
+      } finally { fixtureDDL(url!, `DROP TRIGGER wanpet_test_fail_claim`); }
     });
     await t.test('100 concurrent claims publish exactly one stored reward and collection grant', async () => {
       const stored = await db.trip.findUniqueOrThrow({ where: { id } });

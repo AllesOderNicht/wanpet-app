@@ -79,10 +79,10 @@ export class ChatExpressions implements OnModuleInit, OnModuleDestroy {
       for (const lookup of lookups) {
         const asset = await db.chatExpression.findFirst({ where: { ...lookup, petId, accountId: identity.accountId, appearanceVersionId: state.appearanceVersionId, status: 'ready', deletedAt: null }, orderBy: { createdAt: 'desc' } });
         if (asset) {
-          const frames = await db.mediaAsset.findMany({ where: { id: { in: asset.frameIds }, accountId: identity.accountId, deletedAt: null, kind: 'chat', turnId: null } });
-          if (frames.length === asset.frameIds.length && frames.length === 4) {
+          const frames = await db.mediaAsset.findMany({ where: { id: { in: (asset.frameIds as string[]) }, accountId: identity.accountId, deletedAt: null, kind: 'chat', turnId: null } });
+          if (frames.length === (asset.frameIds as string[]).length && frames.length === 4) {
             expression = { id: asset.id, key: asset.key, label: asset.label,
-              frames: asset.frameIds.map(id => { const f = frames.find(frame => frame.id === id)!; return { id, width: f.width, height: f.height, kind: 'chat' }; }), frameDurationsMs: asset.frameDurationsMs };
+              frames: (asset.frameIds as string[]).map(id => { const f = frames.find(frame => frame.id === id)!; return { id, width: f.width, height: f.height, kind: 'chat' }; }), frameDurationsMs: asset.frameDurationsMs as number[] };
             break;
           }
         }
@@ -108,7 +108,7 @@ export class ChatExpressions implements OnModuleInit, OnModuleDestroy {
       if (!provider || !job.sourceUrl) throw new Error('EXPRESSION_OUTPUT_UNAVAILABLE');
       const template = await this.template();
       const frames = await prepareExpressionFrames(await provider.download(job.sourceUrl, AbortSignal.timeout(30000)), template.png, template.manifest);
-      for (const frame of frames) { const id = randomUUID(); ids.push(id); await this.images.store.savePng(id, frame); }
+      for (const frame of frames) { const id = randomUUID(); ids.push(id); await this.images.store.savePng(id, frame, job.accountId); }
       const published = await this.db.$transaction(async tx => {
         await this.companion.lock(tx, job.accountId);
         const current = await tx.chatExpression.findUniqueOrThrow({ where: { id: job.id } });
@@ -118,9 +118,9 @@ export class ChatExpressions implements OnModuleInit, OnModuleDestroy {
         await tx.chatExpressionState.updateMany({ where: { petId: job.petId, accountId: job.accountId, appearanceVersionId: job.appearanceVersionId, expressionId: job.id }, data: { key: job.key, label: job.label, revision: { increment: 1 } } });
         return true;
       });
-      if (!published) await Promise.all(ids.map(id => this.images.store.remove(id)));
+      if (!published) await Promise.all(ids.map(id => this.images.store.remove(id,job.accountId)));
     } catch (error) {
-      await Promise.allSettled(ids.map(id => this.images.store.remove(id)));
+      await Promise.allSettled(ids.map(id => this.images.store.remove(id,job.accountId)));
       await this.db.chatExpression.updateMany({ where: { id: job.id, status: 'processing' }, data: { status: 'failed', sourceUrl: null, error: error instanceof Error && /^EXPRESSION_/.test(error.message) ? error.message : 'EXPRESSION_VALIDATION_FAILED' } });
     }
   }
@@ -138,7 +138,7 @@ export class ChatExpressions implements OnModuleInit, OnModuleDestroy {
       const expression = await tx.chatExpression.findFirst({ where: { id, petId, accountId: identity.accountId, deletedAt: null } });
       if (!expression) throw new ApiError(404, 'EXPRESSION_NOT_FOUND', 'Owned expression was not found');
       const now = await databaseNow(tx);
-      await tx.mediaAsset.updateMany({ where: { id: { in: expression.frameIds }, accountId: identity.accountId }, data: { deletedAt: now } });
+      await tx.mediaAsset.updateMany({ where: { id: { in: (expression.frameIds as string[]) }, accountId: identity.accountId }, data: { deletedAt: now } });
       await tx.chatExpression.update({ where: { id }, data: { status: 'deleted', deletedAt: now, sourceUrl: null } });
       await tx.chatExpressionState.updateMany({ where: { petId, expressionId: id }, data: { expressionId: null, key: 'calm', label: CHAT_EXPRESSION_BUILTINS.calm, revision: { increment: 1 } } });
       const value = { status: 'deleted', expressionId: id };

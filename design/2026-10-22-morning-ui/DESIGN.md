@@ -71,7 +71,7 @@ components:
 
 已确认的方向是日系手绘、温暖米色、清晨阳光与微风；空间干净有序，同时有充实家具和生活痕迹。完整重设计首页构图、入口、面板和状态，打开即进入可互动的小屋，保留现有三花猫形象。当前交互稿作为原生开发对照，最终完成效果仍需原生验收。
 
-本稿重新编写了界面结构与交互，仅复用既有猫、道具和明信片美术；小屋、庭院、布包为本轮生成素材，来源见 [provenance.json](assets/provenance.json)。实际依据是 [index.html](index.html)、[style.css](style.css)、[app.js](app.js) 与 [浏览器总览](review/overview.png)。[视觉概念图](review/visual-concept.png) 仍是辅助参考；本次批准对象为交互稿，其绘制文字、数量控件、装饰和猫表现不覆盖可点击稿。
+本稿重新编写了界面结构与交互，仅复用既有猫、道具和明信片美术；小屋、庭院、布包为本轮生成素材，来源见 [provenance.json](assets/provenance.json)。实际依据是 [index.html](index.html)、[style.css](style.css)、[app.js](app.js) 与 [原型画廊](index.html?view=gallery)。[视觉概念图](review/visual-concept.png) 仍是辅助参考；本次批准对象为交互稿，其绘制文字、数量控件、装饰和猫表现不覆盖可点击稿。
 
 **Key Characteristics:**
 

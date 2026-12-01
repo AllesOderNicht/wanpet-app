@@ -8,7 +8,6 @@
 
 通过：scaffold14项、Godot75项、真实本地后端验收34项、实际视口指针交互16项、Godot导入及macOS调试导出、git diff --check。图形验收连接原专属本机测试数据库，使用已有测试账号；没有修改服务端规则。
 
-截图：assets/review/engawa-integration/{home,bag,collection,away,menu,small-home}.png。
 
 本地包：apps/godot/exports/Wanpet-engawa.zip。未推送、未发布；iOS与跨平台字体尚未真机验收。24帧重绘与原画存在纹理差异，不承诺像素级一致或获奖评级。
 

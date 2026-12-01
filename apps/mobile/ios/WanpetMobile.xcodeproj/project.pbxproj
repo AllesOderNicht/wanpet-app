@@ -17,7 +17,18 @@
 		A22000000000000000000001 /* LXGWWenKai-Regular.ttf in Resources */ = {isa = PBXBuildFile; fileRef = A22000000000000000000002 /* LXGWWenKai-Regular.ttf */; };
 		A33000000000000000000001 /* WanpetGlassView.mm in Sources */ = {isa = PBXBuildFile; fileRef = A33000000000000000000002 /* WanpetGlassView.mm */; };
 		A44000000000000000000001 /* WanpetChatStream.mm in Sources */ = {isa = PBXBuildFile; fileRef = A44000000000000000000002 /* WanpetChatStream.mm */; };
+		A55000000000000000000001 /* WanpetUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A55000000000000000000002 /* WanpetUITests.swift */; };
 /* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		A55000000000000000000007 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 83CBB9F71A601CBA00E9B192 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 13B07F861A680F5B00A75B9A;
+			remoteInfo = WanpetMobile;
+		};
+/* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
 		13B07F961A680F5B00A75B9A /* WanpetMobile.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = WanpetMobile.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -34,6 +45,8 @@
 		A22000000000000000000002 /* LXGWWenKai-Regular.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; name = "LXGWWenKai-Regular.ttf"; path = "WanpetMobile/Fonts/LXGWWenKai-Regular.ttf"; sourceTree = "<group>"; };
 		A33000000000000000000002 /* WanpetGlassView.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; name = WanpetGlassView.mm; path = WanpetMobile/WanpetGlassView.mm; sourceTree = "<group>"; };
 		A44000000000000000000002 /* WanpetChatStream.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; name = WanpetChatStream.mm; path = WanpetMobile/WanpetChatStream.mm; sourceTree = "<group>"; };
+		A55000000000000000000002 /* WanpetUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = tests/WanpetUITests.swift; sourceTree = "<group>"; };
+		A55000000000000000000003 /* WanpetUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = WanpetUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		ED297162215061F000B7C4FE /* JavaScriptCore.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = JavaScriptCore.framework; path = System/Library/Frameworks/JavaScriptCore.framework; sourceTree = SDKROOT; };
 /* End PBXFileReference section */
 
@@ -86,6 +99,7 @@
 			isa = PBXGroup;
 			children = (
 				13B07FAE1A68108700A75B9A /* WanpetMobile */,
+				A55000000000000000000002 /* WanpetUITests.swift */,
 				832341AE1AAA6A7D00B99B32 /* Libraries */,
 				83CBBA001A601CBA00E9B192 /* Products */,
 				2D16E6871FA4F8E400B85C8A /* Frameworks */,
@@ -100,6 +114,7 @@
 			isa = PBXGroup;
 			children = (
 				13B07F961A680F5B00A75B9A /* WanpetMobile.app */,
+				A55000000000000000000003 /* WanpetUITests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -137,6 +152,22 @@
 			productReference = 13B07F961A680F5B00A75B9A /* WanpetMobile.app */;
 			productType = "com.apple.product-type.application";
 		};
+		A55000000000000000000004 /* WanpetUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A55000000000000000000008 /* Build configuration list for PBXNativeTarget "WanpetUITests" */;
+			buildPhases = (
+				A55000000000000000000005 /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				A55000000000000000000006 /* PBXTargetDependency */,
+			);
+			name = WanpetUITests;
+			productName = WanpetUITests;
+			productReference = A55000000000000000000003 /* WanpetUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -147,6 +178,9 @@
 				TargetAttributes = {
 					13B07F861A680F5B00A75B9A = {
 						LastSwiftMigration = 1120;
+					};
+					A55000000000000000000004 = {
+						TestTargetID = 13B07F861A680F5B00A75B9A;
 					};
 				};
 			};
@@ -164,6 +198,7 @@
 			projectRoot = "";
 			targets = (
 				13B07F861A680F5B00A75B9A /* WanpetMobile */,
+				A55000000000000000000004 /* WanpetUITests */,
 			);
 		};
 /* End PBXProject section */
@@ -270,7 +305,23 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		A55000000000000000000005 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A55000000000000000000001 /* WanpetUITests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		A55000000000000000000006 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 13B07F861A680F5B00A75B9A /* WanpetMobile */;
+			targetProxy = A55000000000000000000007 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
 		13B07F941A680F5B00A75B9A /* Debug */ = {
@@ -293,11 +344,12 @@
 					"-ObjC",
 					"-lc++",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = "org.reactjs.native.example.$(PRODUCT_NAME:rfc1034identifier)";
+				PRODUCT_BUNDLE_IDENTIFIER = "$(WANPET_APP_BUNDLE_IDENTIFIER)";
 				PRODUCT_NAME = WanpetMobile;
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
 				SWIFT_VERSION = 5.0;
 				VERSIONING_SYSTEM = "apple-generic";
+				WANPET_APP_BUNDLE_IDENTIFIER = "org.reactjs.native.example.$(PRODUCT_NAME:rfc1034identifier)";
 			};
 			name = Debug;
 		};
@@ -471,6 +523,30 @@
 			};
 			name = Release;
 		};
+		A55000000000000000000009 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.1;
+				PRODUCT_BUNDLE_IDENTIFIER = "com.wanpetmobile.ui-tests";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_VERSION = 5.0;
+				TEST_TARGET_NAME = WanpetMobile;
+			};
+			name = Debug;
+		};
+		A5500000000000000000000A /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.1;
+				PRODUCT_BUNDLE_IDENTIFIER = "com.wanpetmobile.ui-tests";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_VERSION = 5.0;
+				TEST_TARGET_NAME = WanpetMobile;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -491,6 +567,15 @@
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
+		};
+		A55000000000000000000008 /* Build configuration list for PBXNativeTarget "WanpetUITests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A55000000000000000000009 /* Debug */,
+				A5500000000000000000000A /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
 		};
 /* End XCConfigurationList section */
 	};

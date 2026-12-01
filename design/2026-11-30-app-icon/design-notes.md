@@ -1,0 +1,43 @@
+# 丸宠应用图标选稿
+
+用于应用图标选稿与桌面尺寸预览。设计由用户指定方向，Codex 使用内置 ImageGen 生成，素材授权状态为待审核。杏桃珊瑚版取自用户选定的 B 稿。
+
+## a-caught
+
+Use case: logo-brand. Draw a single original 1024 x 1024 square full-bleed mobile app icon concept for Wanpet. Flat bold Japanese stationery mascot graphic, a cream-white dumpling-shaped mischievous cat head peeking from the bottom RIGHT. Smooth saturated mint to chartreuse gradient across the entire background. Airy bright upper-left corner. Strong thick rounded near-black ink contours; short slightly rounded ears, a single raised brow, two simple expressive eyes, a little crooked open dark mouth with ONE clean ivory triangular fang as readable negative space. No accessories, whiskers, blush, shadows, fur, typography, labels, inner frame, rounded canvas corners, margins or mockup. Emphasize face silhouette and facial expression discernible even at 60 pixels. A / Caught snacking. Front-facing, both ears fully visible, cheeks cropped at bottom and right. Shift both pupils up and to the left in small simple eye shapes, one eyebrow lifted, one guilty crooked half-smile with a fang at the opposite corner. Broad calm forehead, confidently spare, funny and sweet.
+
+## b-squished
+
+Use case: logo-brand. Draw a single original 1024 x 1024 square full-bleed mobile app icon concept for Wanpet. Flat bold Japanese stationery mascot graphic, a cream-white dumpling-shaped mischievous cat head peeking from the bottom RIGHT. Smooth saturated mint to chartreuse gradient across the entire background. Airy bright upper-left corner. Strong thick rounded near-black ink contours; short slightly rounded ears, a single raised brow, two simple expressive eyes, a little crooked open dark mouth with ONE clean ivory triangular fang as readable negative space. No accessories, whiskers, blush, shadows, fur, typography, labels, inner frame, rounded canvas corners, margins or mockup. Emphasize face silhouette and facial expression discernible even at 60 pixels. B / Squished. The absolute closest, most oversized crop. Cheek visibly squashes into RIGHT edge with flattened bulge. Part of right ear off canvas, right eye squeezed shut. Opposite eye and crooked single fang stay fully visible. Squishy rounded face filling the tile, with a sliver of green up left. Cheerfully cheeky.
+
+## c-peekaboo
+
+Use case: logo-brand. Draw a single original 1024 x 1024 square full-bleed mobile app icon concept for Wanpet. Flat bold Japanese stationery mascot graphic, a cream-white dumpling-shaped mischievous cat head peeking from the bottom RIGHT. Smooth saturated mint to chartreuse gradient across the entire background. Airy bright upper-left corner. Strong thick rounded near-black ink contours; short slightly rounded ears, a single raised brow, two simple expressive eyes, a little crooked open dark mouth with ONE clean ivory triangular fang as readable negative space. No accessories, whiskers, blush, shadows, fur, typography, labels, inner frame, rounded canvas corners, margins or mockup. Emphasize face silhouette and facial expression discernible even at 60 pixels. C / Peekaboo. Position the cat noticeably lower than usual with roughly upper two fifths of tile uninterrupted green. Tilt the entire head diagonally, ears at markedly different heights, both eyes looking straight out toward viewer, one raised eyebrow, one tiny contrasting fang just above bottom edge (at least 8% margin for mouth). Like a cat crouched below viewer playfully peeking up. Keep cheeks and body cropped.
+
+## b-apricot-coral
+
+Precise palette-only edit of the attached square Wanpet cat icon. Treat the source as locked artwork and recolor existing painted regions. Use a warm lively apricot-orange (#FFB574) to watermelon coral pink (#FF7C86) gradient across the background in place of the green. Change the almost black ink in silhouette outlines and facial features to deep espresso cocoa (#362227). Keep the cat a pale warm milk ivory and the single tooth a clean ivory white. Preserve the entire silhouette, exact face, winking right eye, oval left eye, curved brow, huge edge crop, ear shapes, mouth and tooth, scale, highlight, alignment and flat full-bleed square canvas. Minimal logo. No additions, no words, no borders, no mockup. Return the recolored icon alone.
+
+## 三只宠物 · 杏桃珊瑚
+
+由 Codex 使用内置 ImageGen 基于 B 款杏桃珊瑚图标编辑，用于桌面图标选稿。授权状态待审核。
+
+Edit the supplied Wanpet app icon into ONE full-bleed square icon with exactly THREE distinctive pet faces peeking up from the BOTTOM edge of the SAME canvas. Keep the warm apricot-to-coral pink gradient and the graphic identity of rounded espresso-cocoa ink outlines and flat ivory fur. Recompose completely: left a floppy-eared caramel-cream puppy with a large dark button nose, center the reference's cream cat with pointed ears, one open eye, one wink and one little fang, right a pale ivory rabbit with paired long upright ears. All three faces approximately equal visual weight, clearly countable, touch shoulder to shoulder, gently overlap at cheek edges. Frame as three friends peeking over an invisible ledge at the bottom; crop their chins/bodies with the natural bottom of the image, keep every eye and nose safely inside. Outer faces can lean toward center, spare facial details, silhouettes must read at 60px. Composition energetic and tightly framed, upper quarter calm gradient. No header, lettering, borders, panels, horizontal ledge line, or icon mockups. Render just the finished original square app icon.
+
+## 三只宠物 · 青瓷
+
+Codex 通过内置 ImageGen 编辑杏桃珊瑚三宠稿，用于桌面图标选稿。授权状态待审核。
+
+Create a refined Japanese minimalist stationery-style version of this exact Wanpet trio app icon. One square full-bleed composition. Three heads peeking from the bottom edge shoulder to shoulder, same order: a droopy-eared puppy, the winking round cat with its single tiny tooth, an upright long-eared rabbit. Simplify into a mature charming original Japanese zakka shop mark, with beautifully balanced large silhouette shapes, compact dot eyes and quiet soft mouths. Clear, elegantly rounded sumi charcoal lines of medium weight with gently human curvature. Dedicate strong calm negative space above the trio, about one third. Strict flat three-ink palette: background muted celadon grey-green #A6BBB0, warm unbleached ivory #F6EFDF for faces, soft charcoal #394440 for outlines and details. Use celadon as the ear patch color on puppy, simplify highlights away. Flat even fills, zero gradient. No speckles, distressed effects, text, seals, flowers, props, frame, shadows, collages or mockup. The slight head tilt and asymmetric wink provide the wit. Keep faces inside rounded home-screen icon safe area; their chins may touch bottom. Render only the single finished icon.
+
+## 三只宠物 · 莓果马卡龙
+
+由 Codex 使用内置 ImageGen 基于青瓷三宠稿改色。用于桌面图标选稿，授权状态待审核。
+
+Precise palette edit to the supplied square three-pet mobile app icon. Preserve the original character artwork geometry, canvas, whitespace, all three faces in their same positions, wink, tiny fang and minimal Japanese stationery drawing. Repaint the plain grey-green background as a bright, visibly saturated blueberry-to-strawberry macaron gradient: rich periwinkle violet (#9771FB) on the left melting diagonally through orchid lilac (#C879F3) to ripe candy strawberry pink (#FF87B5) on the right. Luminous confectionery colors, not grey or washed out. Keep the gradient entirely smooth and clean. Soft vanilla-ivory flat fur, saturated lilac solid patch and floppy ear on the puppy, deep grape-ink outlines and facial details for crisp contrast. Keep all other features quiet. Flat, warm, playful. No lettering, no sparkles, no actual macarons, no props, no decorative effects or mockup. Full-bleed square icon.
+
+## 三只宠物 · 柠檬开心果马卡龙
+
+由 Codex 使用内置 ImageGen 基于莓果马卡龙三宠稿改色，用于桌面图标选稿，授权状态待审核。
+
+Palette-only edit of the supplied Wanpet app icon. Preserve the exact artwork, layout, contours, crops, three faces and expressions, eye and ear shapes, fang, whitespace and Japanese minimalist stationery treatment. Replace the full pink/purple gradient background with a clearly luminous yellow-to-green macaron gradient. Left third sunny lemon custard yellow #FFDF71, flowing through light pear #D8EA80 to distinctly fresh pistachio green #97DC91 in the right third. Smooth bright confectionery colors with enough saturation to read as distinctly yellow and green on a phone, creamy rather than fluorescent. Use deep dark tea-green ink (#294737) for all strokes and facial details, vanilla ivory for fur and a pistachio green patch for puppy's ear. Retain clean simple look. No additions, fruit, sweets, text, props or frame. Single square full bleed icon.

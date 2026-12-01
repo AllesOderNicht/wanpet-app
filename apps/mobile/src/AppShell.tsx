@@ -1,12 +1,12 @@
 import React,{useCallback,useEffect,useMemo,useRef,useState,useSyncExternalStore,type ReactNode} from 'react';
-import {AccessibilityInfo,AppState,Keyboard,KeyboardAvoidingView,Platform,Pressable,StatusBar,StyleSheet,Text,View,useWindowDimensions} from 'react-native';
+import {AccessibilityInfo,AppState,Image,Keyboard,KeyboardAvoidingView,Platform,Pressable,StatusBar,StyleSheet,Text,View,useWindowDimensions} from 'react-native';
 import {CommonActions,DefaultTheme,NavigationContainer,StackActions,useNavigationContainerRef} from '@react-navigation/native';
 import {createNativeStackNavigator} from '@react-navigation/native-stack';
 import {SafeAreaProvider,initialWindowMetrics,useSafeAreaInsets} from 'react-native-safe-area-context';
 import {Session} from './session/Session';
 import type {PlatformBridge} from './session/platform';
 import {AccountPage,AuthPage,BagPage,CollectionPage,DetailPage,LogoutPage,PasswordPage,ReturnPage,SettingsPage,TripPage,type PageName,type Preferences} from './screens/Pages';
-import {Action,colors,Copy,Icon,Page,PanelContext,s,titleFont,type IconName} from './screens/shared';
+import {Action,art,colors,Copy,Icon,Page,PanelContext,s,titleFont,type IconName} from './screens/shared';
 import {GlassIcon,GlassSurface} from './components/GlassSurface';
 import {WashiPaper} from './components/washi/WashiSurface';
 import type {MailboxSelection} from './screens/TravelMailbox';
@@ -16,7 +16,10 @@ import {type SceneEvent,type PetAnchor} from './game/engine';
 import {PetBubble} from './components/PetBubble';
 import {PetProfilePage} from './screens/PetProfilePage';
 import {CatLifePage} from './screens/CatLifePage';
-import {ChatPage} from './screens/ChatPage';
+import {ChatPage,MemoryPage} from './screens/ChatPage';
+import {BirthPage} from './screens/BirthPage';
+import {LifeEventsPage} from './screens/LifeEventsPage';
+import {ChatArchive,LifetimePage,stageNames} from './screens/LifetimePage';
 import {PetVitals} from './components/PetVitals';
 import {EnvironmentPage,CompanionRecords} from './screens/CompanionPages';
 
@@ -44,7 +47,7 @@ const messages:Record<string,string>={
  FACILITY_BUSY:'它正在使用猫砂盆，出来后再清理。',
 };
 
-const screens=['home','bag','collection','detail','chat','cat-life','pet-profile','trip','return','settings','account','password','logout','create','memories','environment','journal'] as const;
+const screens=['home','bag','collection','detail','chat','cat-life','pet-profile','trip','return','settings','account','password','logout','create','memories','environment','journal','lifetime','events','event-detail'] as const;
 type ScreenName=typeof screens[number];
 type Routes=Record<ScreenName,undefined>;
 const Stack=createNativeStackNavigator<Routes>();
@@ -84,12 +87,12 @@ function StatusLink({label,icon,onPress}:{label:string;icon:IconName;onPress:()=
  );
 }
 
-function ScreenFrame({children,notice,back,withDock=false,sheet=false,keyboardVisible=false,reduced=false,onLayout}:{children:ReactNode;notice:ReactNode;back?:()=>void;withDock?:boolean;sheet?:boolean;keyboardVisible?:boolean;reduced?:boolean;onLayout?:()=>void}) {
+function ScreenFrame({children,notice,back,withDock=false,sheet=false,whitePaper=false,keyboardVisible=false,reduced=false,onLayout}:{children:ReactNode;notice:ReactNode;back?:()=>void;withDock?:boolean;sheet?:boolean;whitePaper?:boolean;keyboardVisible?:boolean;reduced?:boolean;onLayout?:()=>void}) {
  const insets=useSafeAreaInsets(),window=useWindowDimensions();
  const bottom=keyboardVisible?8:withDock?dockBottom(insets.bottom)+dockHeight(window.fontScale)+12:Math.max(insets.bottom,12);
  return (
-  <KeyboardAvoidingView onLayout={onLayout} style={[styles.screen,!sheet&&{backgroundColor:colors.paper}]} behavior={Platform.OS==='ios'?'padding':'height'}>
-   {!sheet&&<WashiPaper/>}
+  <KeyboardAvoidingView onLayout={onLayout} style={[styles.screen,!sheet&&{backgroundColor:whitePaper?'#fff':colors.paper}]} behavior={Platform.OS==='ios'?'padding':'height'}>
+   {!sheet&&!whitePaper&&<WashiPaper/>}
    <View style={[styles.screen,{paddingTop:insets.top,paddingBottom:bottom}]}>
     {sheet&&back&&(
      <Pressable
@@ -112,6 +115,9 @@ function Home({session,platform}:{session:Session;platform:PlatformBridge}) {
  const insets=useSafeAreaInsets(),window=useWindowDimensions(),navigation=useNavigationContainerRef<Routes>();
  const[page,setPage]=useState<ScreenName>('home');
  const room='interior';
+ const [eventId,setEventId]=useState<string>();
+ const deceased=!!state.lifetime?.diedAt;
+ const [vitalsHeight,setVitalsHeight]=useState(90);
  const[petAnchor,setPetAnchor]=useState<PetAnchor|null>(null),[chatFocus,setChatFocus]=useState<string|undefined>();
  const[draft,setDraft]=useState<string[]>([]),[selected,setSelected]=useState<MailboxSelection|null>(null);
  const[prefs,setPrefs]=useState<Preferences>({automatic:true,reduced:false,labels:true});
@@ -147,18 +153,35 @@ function Home({session,platform}:{session:Session;platform:PlatformBridge}) {
  useEffect(()=>{void session.restore();},[session]);
  useEffect(()=>{setPetAnchor(null);},[state.account?.id,state.snapshot?.pet.id]);
  useEffect(()=>{
-  if(!focused||page!=='home'||!state.snapshot||!state.account)return;
+  if(deceased||!focused||page!=='home'||!state.snapshot||!state.account)return;
   void session.refreshUtterance();const timer=setInterval(()=>{void session.refreshUtterance();},5000);
   return()=>clearInterval(timer);
- },[session,focused,page,room,state.account?.id,state.snapshot?.pet.id]);
+ },[session,focused,deceased,page,room,state.account?.id,state.snapshot?.pet.id]);
  useEffect(()=>{
-  if(!focused||!state.snapshot)return;
+  if(deceased||!focused||!state.snapshot)return;
   void session.refreshCompanion();
- },[session,focused,room,state.snapshot?.pet.id,state.snapshot?.pet.status]);
+ },[session,focused,deceased,room,state.snapshot?.pet.id,state.snapshot?.pet.status]);
 
+ useEffect(()=>{
+  if(focused&&state.account&&state.snapshot)return session.watchLifeEvents?.();
+ },[session,focused,state.account?.id,state.snapshot?.pet.id]);
+ useEffect(()=>{
+  if(!focused||!state.account||!state.snapshot||!session.refreshPetWorld)return;
+  void session.refreshPetWorld();
+  const timer=setInterval(()=>{void session.refreshPetWorld();},page==='events'||page==='event-detail'?5000:30000);
+  return()=>clearInterval(timer);
+ },[session,focused,page,state.account?.id,state.snapshot?.pet.id]);
+ useEffect(()=>{
+  if(!focused||!state.birth||state.snapshot||state.birth.status==='empty'||state.birth.status==='failed')return;
+  const timer=setInterval(()=>{void session.refresh();},3500);
+  return()=>clearInterval(timer);
+ },[session,focused,state.birth?.status,!!state.snapshot]);
+ useEffect(()=>{
+  if(deceased&&navigation.isReady())navigation.dispatch(StackActions.popTo('home'));
+ },[deceased,navigation]);
  const timezoneSeen=useRef('');
  useEffect(()=>{
-  if(!focused||!state.companion||!state.account)return;
+  if(deceased||!focused||!state.companion||!state.account)return;
   const timezone=Intl.DateTimeFormat().resolvedOptions().timeZone,key=`${state.account.id}:${timezone}`;
   const proposeTimezone=timezoneSeen.current!==key;timezoneSeen.current=key;
   const owner=state.account.id;
@@ -226,9 +249,20 @@ function Home({session,platform}:{session:Session;platform:PlatformBridge}) {
   </>
  );
  const props={session,state,open};
+ const showLifetime=()=> <LifetimePage session={session} events={()=>open('events')} chat={()=>open('chat')} photos={()=>open('collection')} memories={()=>open('memories')}/>;
+ const openEvent=(id:string)=>{setEventId(id);open('event-detail');};
+ const unfinished=(state.eventCards??[]).filter(card=>card.status==='open'||card.status==='responding');
+ const personalExpected=state.lifetime?.origin==='birth'||(!state.lifetime&&state.snapshot?.pet.speciesId==='custom_pet');
+ const needsPersonalArt=personalExpected&&!state.appearancePaths?.length;
+
 
  function content(name:ScreenName):ReactNode {
+  if(deceased&&name==='chat')return <ChatArchive session={session}/>;
+  if(deceased&&name==='memories')return <MemoryPage session={session} close={back}/>;
+  if(deceased&&!['collection','detail','events','event-detail','settings','account','logout','password'].includes(name))return showLifetime();
   switch(name){
+   case 'lifetime':return showLifetime();
+   case 'events':case 'event-detail':return <LifeEventsPage session={session} initialId={name==='event-detail'?eventId:undefined} onSelect={openEvent} historyOnly={deceased}/>;
    case 'chat':case 'create':case 'memories':return <ChatPage session={session} platform={platform} surface="interior" active={page===name} focusTurnId={name==='chat'?chatFocus:undefined} initialMode={name==='create'?'create':name==='memories'?'memories':'chat'}/>;
    case 'environment':return <EnvironmentPage session={session} platform={platform} close={back}/>;
    case 'journal':return <CompanionRecords session={session} close={()=>open('home')} chat={()=>open('chat')}/>;
@@ -242,6 +276,7 @@ function Home({session,platform}:{session:Session;platform:PlatformBridge}) {
    case 'cat-life':return (
     <CatLifePage
      life={state.life}
+     health={state.lifetime?.health} fullness={state.lifetime?.fullness} savedPortions={state.lifetime?.portions} onStock={()=>open('lifetime')}
      nickname={state.profile?.nickname}
      close={()=>open('home')}
      busy={!!state.petBusy||!!state.petPending||!state.online||state.snapshot?.pet.status!=='AT_HOME'}
@@ -254,6 +289,7 @@ function Home({session,platform}:{session:Session;platform:PlatformBridge}) {
         </View>
        </View>
        <View style={styles.statusLinksGrid}>
+        {state.lifetime&&<StatusLink label={'成长与备粮 · 第 '+state.lifetime.month+' 个月'} icon="leaf" onPress={()=>open('lifetime')}/>}
         <StatusLink label="认识这位小伙伴" icon="cat" onPress={()=>open('pet-profile')}/>
         <StatusLink label="最近的小事与新表达" icon="book" onPress={()=>open('journal')}/>
         <StatusLink label={ready?'领取归来礼物':trip?'查看旅途':'准备下一段旅途'} icon={ready?'mail':'leaf'} onPress={()=>open('trip')}/>
@@ -274,10 +310,10 @@ function Home({session,platform}:{session:Session;platform:PlatformBridge}) {
  }
 
  // A pending first initialization is automatically reconciled by Session.refresh(true).
- const waitingForSave=loggedIn&&!state.snapshot&&state.online&&!error&&!state.petPending&&(!state.pending||(state.pending!=='invalid'&&state.pending.operation==='initialize'));
+ const waitingForSave=loggedIn&&!state.snapshot&&!state.birth&&state.online&&!error&&!state.petPending&&(!state.pending||(state.pending!=='invalid'&&state.pending.operation==='initialize'));
  const animateLoading=focused&&!preferencesBusy&&!prefs.reduced&&!systemReduced;
  const warning=!!(error||state.pending||state.petPending||loggedIn&&!state.online);
- const startupLoading=state.restoring||!state.restorePending&&(waitingForSave||playable&&page==='home'&&!warning&&presentedRoom!==roomOwner);
+ const startupLoading=state.restoring||!state.restorePending&&(waitingForSave||playable&&!deceased&&!needsPersonalArt&&page==='home'&&!warning&&presentedRoom!==roomOwner);
  const loadingNow=useRef(startupLoading);loadingNow.current=startupLoading;
  const launchReleased=useRef(false);
  const completeLaunch=useCallback((fromLoader:boolean)=>{
@@ -289,13 +325,14 @@ function Home({session,platform}:{session:Session;platform:PlatformBridge}) {
  let gate:ReactNode;
  if(state.restorePending)gate=<Page title="连接后就能回家" footer={<><Action label="重新连接" themeRole="primary" primary onPress={()=>{void session.restore();}}/><Action label="重新登录" themeRole="secondary" outline onPress={()=>{void session.logout();}}/></>}><Copy>已保存的账号可以重新连接。</Copy></Page>;
  else if(!loggedIn)gate=<AuthPage {...props}/>;
+ else if(!state.snapshot&&state.birth)gate=<BirthPage key={state.account!.id} session={session} platform={platform}/>;
  else if(!state.snapshot)gate=<Page title="暂时无法读取存档"><Action label="重新读取存档" themeRole="primary" primary disabled={state.busy} onPress={()=>{void session.refresh(true);}}/></Page>;
 
  const bottom=dockBottom(insets.bottom),height=dockHeight(window.fontScale);
  return (
   <View style={styles.root}>
    <StatusBar barStyle="dark-content" backgroundColor="transparent" translucent/>
-   {playable&&(
+   {playable&&!deceased&&!needsPersonalArt&&(
     <View collapsable={false} style={StyleSheet.absoluteFill} pointerEvents={page==='home'?'auto':'none'} accessibilityElementsHidden={page!=='home'} importantForAccessibility={page==='home'?'auto':'no-hide-descendants'}>
      <GameSurface
       key={JSON.stringify([state.account!.id,state.snapshot!.pet.id,platform.resourcePath])}
@@ -307,6 +344,7 @@ function Home({session,platform}:{session:Session;platform:PlatformBridge}) {
       reduced={prefs.reduced||systemReduced}
       life={state.life}
       companion={state.companion}
+      appearance={state.appearance} appearancePaths={state.appearancePaths} poster={state.appearance?session.personalArtSource(state.appearance.posterPath):undefined}
       contentPaths={state.contentPaths}
       onContent={ok=>{void session.renderReceipt(ok?'render_started':'render_failed');}}
       onEvent={onEvent}
@@ -314,20 +352,22 @@ function Home({session,platform}:{session:Session;platform:PlatformBridge}) {
      />
     </View>
    )}
+   {playable&&!deceased&&needsPersonalArt&&<View style={StyleSheet.absoluteFill} pointerEvents="none"><Image source={art.room} style={styles.roomFallback} resizeMode="cover" accessible={false}/>
+    {state.appearance&&state.snapshot?.pet.status==='AT_HOME'&&<Image accessibilityLabel={state.snapshot.pet.nickname} source={session.personalArtSource(state.appearance.posterPath)} resizeMode="contain" style={styles.petFallback}/>}</View>}
    {!startupLoading&&(playable?(
     <>
-     <View onLayout={platform.completeLaunch?onContentLayout:undefined} style={StyleSheet.absoluteFill} pointerEvents={page==='home'?'none':'auto'}>
+     <View onLayout={platform.completeLaunch?onContentLayout:undefined} style={StyleSheet.absoluteFill} pointerEvents={page==='home'&&!deceased?'none':'auto'}>
       <NavigationContainer key={state.account!.id} ref={navigation} theme={theme} onReady={()=>setPage(navigation.getCurrentRoute()?.name??'home')} onStateChange={()=>setPage(navigation.getCurrentRoute()?.name??'home')}>
        <Stack.Navigator initialRouteName="home" screenOptions={{headerShown:false,gestureEnabled:true,animation:prefs.reduced||systemReduced?'none':'slide_from_bottom',contentStyle:{backgroundColor:'transparent'}}}>
         {screens.map(name=>(
          <Stack.Screen key={name} name={name} options={{contentStyle:{backgroundColor:name==='home'||isSheetScreen(name)?'transparent':colors.paper}}}>
-          {()=>name==='home'?(
+          {()=>name==='home'&&deceased?(<ScreenFrame notice={notice} keyboardVisible={keyboardVisible}>{showLifetime()}</ScreenFrame>):name==='home'?(
            <View pointerEvents="none" style={StyleSheet.absoluteFill}/>
           ):(
            <ScreenFrame
             notice={notice}
             back={back}
-            withDock={hasDock(name)}
+            withDock={hasDock(name)&&!deceased&&(!state.lifetime||!isSheetScreen(name))}
             sheet={isSheetScreen(name)}
             keyboardVisible={keyboardVisible}
             reduced={prefs.reduced||systemReduced}>
@@ -339,12 +379,23 @@ function Home({session,platform}:{session:Session;platform:PlatformBridge}) {
        </Stack.Navigator>
       </NavigationContainer>
      </View>
-     {page==='home'&&(
-      <View pointerEvents="none" style={[styles.vitals,{top:insets.top+12}]}>
-       <PetVitals compact life={state.life}/>
+     {page==='home'&&!deceased&&(
+      <View pointerEvents="none" onLayout={e=>setVitalsHeight(e.nativeEvent.layout.height)} style={[styles.vitals,{top:insets.top+12}]}>
+       <PetVitals compact life={state.life} health={state.lifetime?.health} fullness={state.lifetime?.fullness}/>
       </View>
      )}
-     {page==='home'&&focused&&state.snapshot?.pet.status==='AT_HOME'&&petAnchor?.visible&&petAnchor.surface===room&&state.utteranceState?.petId===state.snapshot.pet.id&&state.utteranceState.utterance&&(
+     {page==='home'&&!deceased&&state.lifetime&&(
+       <Pressable accessibilityRole="button" accessibilityLabel={'成长手记，第 '+state.lifetime.month+' 个月，'+stageNames[state.lifetime.stage]} onPress={()=>open('lifetime')} style={[styles.ageTag,{top:insets.top+(window.width-Math.min(window.width-96,116+58*window.fontScale)<155?vitalsHeight+22:10)}]}>
+        <Icon name="leaf" size={16} color={colors.green}/><Text style={styles.ageText}>{stageNames[state.lifetime.stage]} · 第 {state.lifetime.month} 个月</Text>
+       </Pressable>
+     )}
+     {page==='home'&&!deceased&&state.lifetime&&(
+       <Pressable accessibilityRole="button" accessibilityLabel={'生活事件，'+unfinished.length+' 件进行中'} onPress={()=>open('events')} style={[styles.eventsNote,{bottom:bottom+height+(warning||state.contentLoading||state.contentError?62:12)}]}>
+        <Icon name="mail" size={22} color={colors.green}/><View style={styles.eventCaption}><Text style={styles.ageText} numberOfLines={2}>{unfinished[0]?.subject ?? '生活手记'}</Text>
+        {!!unfinished.length&&<Text style={styles.eventCount}>{unfinished.length} 件进行中</Text>}</View><Icon name="arrow" size={14}/>
+       </Pressable>
+     )}
+     {page==='home'&&!deceased&&focused&&state.snapshot?.pet.status==='AT_HOME'&&petAnchor?.visible&&petAnchor.surface===room&&state.utteranceState?.petId===state.snapshot.pet.id&&state.utteranceState.utterance&&(
       <PetBubble
        reduced={prefs.reduced||systemReduced}
        utterance={state.utteranceState.utterance}
@@ -355,13 +406,13 @@ function Home({session,platform}:{session:Session;platform:PlatformBridge}) {
        onClose={()=>{void session.acknowledgeUtterance(state.utteranceState!.utterance!.id);}}
       />
      )}
-     {page==='home'&&!warning&&(state.contentLoading||state.contentError)&&(
+     {page==='home'&&!deceased&&!warning&&(state.contentLoading||state.contentError)&&(
       <View pointerEvents="none" style={[styles.contentNotice,state.contentError&&styles.contentError,{bottom:bottom+height+12}]}>
        {state.contentError?<Text style={styles.noticeText}>新动作画面暂未更新，仍在这里陪你</Text>:<PetLoading size={56} active={animateLoading}/>}
       </View>
      )}
-     {page==='home'&&(
-      <View pointerEvents="box-none" style={[styles.utilities,{top:insets.top+12}]}>
+     {page==='home'&&!deceased&&(
+      <View pointerEvents="box-none" style={[styles.utilities,{top:insets.top+vitalsHeight+20}]}>
        <GlassSurface style={styles.round}>
         <Pressable accessibilityRole="button" accessibilityLabel="设置" onPress={()=>open('settings')}
          style={({pressed})=>[styles.roundPress,pressed&&styles.pressed]}>
@@ -370,7 +421,7 @@ function Home({session,platform}:{session:Session;platform:PlatformBridge}) {
        </GlassSurface>
       </View>
      )}
-     {hasDock(page)&&(
+     {hasDock(page)&&(!state.lifetime||!isSheetScreen(page))&&!deceased&&(
       <GlassSurface style={[styles.dock,{bottom,width:Math.min(window.width-24,68*dockItems.length),height,borderRadius:height/2}]}>
        <View style={styles.dockRow}>
         {dockItems.map(item=>{
@@ -394,7 +445,7 @@ function Home({session,platform}:{session:Session;platform:PlatformBridge}) {
        </View>
       </GlassSurface>
      )}
-     {page==='home'&&warning&&(
+     {page==='home'&&!deceased&&warning&&(
       <Pressable accessibilityRole="button" accessibilityLabel="查看连接与待确认状态" onPress={()=>open('settings')} style={[styles.noticePill,{bottom:bottom+height+12}]}>
        <Icon name="refresh" size={16}/>
        <Text style={styles.noticeText}>{state.pending||state.petPending?'有一个操作待确认':!state.online?'暂时离线 · 轻点查看':'轻点查看提示'}</Text>
@@ -402,7 +453,7 @@ function Home({session,platform}:{session:Session;platform:PlatformBridge}) {
      )}
     </>
    ):(
-    <ScreenFrame onLayout={platform.completeLaunch?onContentLayout:undefined} notice={notice} keyboardVisible={keyboardVisible} reduced={prefs.reduced||systemReduced}>{gate}</ScreenFrame>
+    <ScreenFrame whitePaper={!loggedIn&&!state.restorePending} onLayout={platform.completeLaunch?onContentLayout:undefined} notice={notice} keyboardVisible={keyboardVisible} reduced={prefs.reduced||systemReduced}>{gate}</ScreenFrame>
    ))}
    {startupLoading&&<View testID="startup-loading" style={styles.startup}><PetLoading size={PET_LOADING_WIDTH} active={animateLoading} onReady={platform.completeLaunch?onLoaderReady:undefined}/></View>}
   </View>
@@ -414,7 +465,11 @@ const styles=StyleSheet.create({
  startup:{...StyleSheet.absoluteFillObject,backgroundColor:PET_LOADING_BACKGROUND,alignItems:'center',justifyContent:'center'},
  screen:{flex:1,backgroundColor:'transparent'},
  sheetBackdrop:{height:'26%',minHeight:140,backgroundColor:'rgba(75, 48, 31, 0.14)'},
- vitals:{position:'absolute',left:16},
+ vitals:{position:'absolute',right:16},
+ ageTag:{position:'absolute',left:12,alignItems:'center',flexDirection:'row',maxWidth:'44%',gap:5,backgroundColor:colors.paper,paddingHorizontal:9,minHeight:44,borderRadius:16},
+ ageText:{fontFamily:titleFont,fontSize:15,lineHeight:22,flexShrink:1,color:colors.ink},eventsNote:{position:'absolute',alignSelf:'center',maxWidth:'88%',flexDirection:'row',alignItems:'center',gap:10,minHeight:48,paddingHorizontal:14,paddingVertical:7,borderRadius:15,backgroundColor:colors.paper,borderColor:colors.line,borderWidth:1},
+ eventCaption:{flexShrink:1},eventCount:{color:colors.muted,fontSize:12,lineHeight:17},
+ roomFallback:{width:'100%',height:'100%'},petFallback:{position:'absolute',left:'38%',top:'53%',width:'24%',height:'18%'},
  contentNotice:{position:'absolute',alignSelf:'center'},
  contentError:{backgroundColor:colors.paper,padding:12,borderRadius:12},
  utilities:{position:'absolute',right:16,gap:10},

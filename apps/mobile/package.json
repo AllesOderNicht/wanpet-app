@@ -9,8 +9,9 @@
     "start": "react-native start",
     "test": "jest",
     "typecheck": "tsc --noEmit",
-    "test:session": "node --import tsx --test test/session.test.ts test/persistent-session.test.ts test/cat-life.test.ts test/chat.test.ts test/chat-stream.test.ts test/pet-care.test.ts test/companion.test.ts test/utterances.test.ts",
-    "test:live": "node --import tsx --test test/live-session.test.ts"
+    "test:session": "node --import tsx --test test/session.test.ts test/persistent-session.test.ts test/cat-life.test.ts test/chat.test.ts test/chat-stream.test.ts test/pet-care.test.ts test/companion.test.ts test/utterances.test.ts test/lifetime.test.ts",
+    "test:live": "node --import tsx --test test/live-session.test.ts",
+    "test:live-lifetime": "npm run build -w @wanpet/contracts && npm run test:compile -w @wanpet/server && node --import tsx --test test/live-lifetime.test.ts"
   },
   "dependencies": {
     "@borndotcom/react-native-godot": "1.0.1",
@@ -26,6 +27,7 @@
     "react-native-safe-area-context": "^5.5.2",
     "react-native-screens": "4.24.0",
     "react-native-sse": "^1.2.1",
+    "react-native-svg": "15.15.5",
     "react-native-worklets-core": "1.6.2",
     "unicode-segmenter": "0.17.3"
   },

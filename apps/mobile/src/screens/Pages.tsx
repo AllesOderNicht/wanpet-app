@@ -33,7 +33,7 @@ export type PageName =
   | 'create'
   | 'memories'
   | 'environment'
-  | 'journal';
+  | 'journal' | 'lifetime' | 'events' | 'event-detail';
 
 export type PageProps = {
   session: Session;
@@ -82,69 +82,7 @@ function Field({
   );
 }
 
-export function AuthPage({ session, state }: Pick<PageProps, 'session' | 'state'>) {
-  const [email, setEmail] = useState('');
-  const [username, setUsername] = useState('');
-  const [password, setPassword] = useState('');
-  const [registration, setRegistration] = useState(false);
-  const passwordLength = Array.from(password).length;
-  const validEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
-  const validName = !!username.trim() && Array.from(username.trim()).length <= 32;
-
-  return (
-    <Page
-      variant="form"
-      title={registration ? '留一盏属于你的灯' : '推门，回到小屋'}
-      subtitle={registration ? '和小猫开启安静的日常' : '窗边的阳光还为你留着'}
-      footer={
-        <>
-          <Action
-            label={state.busy ? '正在打开小屋…' : registration ? '创建账号并回家' : '登录并回家'}
-            busy={state.busy}
-            themeRole="primary"
-            primary
-            disabled={
-              state.busy ||
-              !validEmail ||
-              (registration && !validName) ||
-              passwordLength < 9 ||
-              passwordLength > 128
-            }
-            onPress={() => {
-              const secret = password;
-              setPassword('');
-              void session.authenticate(
-                email.trim().toLowerCase(),
-                secret,
-                registration,
-                registration ? username.trim() : undefined,
-              );
-            }}
-          />
-          <Action
-            label={registration ? '已有账号，去登录' : '第一次来，创建账号'}
-            themeRole="secondary"
-            outline
-            disabled={state.busy}
-            onPress={() => {
-              setRegistration(!registration);
-              setPassword('');
-              session.clearError();
-            }}
-          />
-        </>
-      }>
-      <View style={styles.authCard}>
-        <Field label="邮箱" value={email} onChange={setEmail} email placeholder="用于登录的邮箱" />
-        {registration && (
-          <Field label="用户名" value={username} onChange={setUsername} placeholder="希望宠物叫你什么" />
-        )}
-        <Field label="密码" value={password} onChange={setPassword} secret placeholder="至少 9 个字符" />
-        <Copy style={styles.fine}>登录后会记住你，关闭应用后也不用重新登录。</Copy>
-      </View>
-    </Page>
-  );
-}
+export {AuthPage} from './AuthPage';
 
 export function BagPage({
   session,
@@ -597,14 +535,6 @@ export function DoorPage({
 
 const styles = StyleSheet.create({
   bagContent: { gap: 12 },
-  authCard: {
-    backgroundColor: colors.lift,
-    borderRadius: 20,
-    borderWidth: 1,
-    borderColor: colors.line,
-    padding: 16,
-    gap: 14,
-  },
   fine: { fontSize: 12, lineHeight: 18 },
   bundleTray: {
     flexDirection: 'row',

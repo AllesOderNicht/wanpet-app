@@ -48,7 +48,7 @@ internal class WanpetChatStreams(
   private val diagnostic: (Map<String, Any>) -> Unit = {},
 ) {
   class StreamException(val code: String) : IllegalStateException(code)
-  private class Stream(val id: String, val trace: String, val call: Call, val emit: (Map<String, Any>) -> Unit) {
+  private class Stream(val id: String, val lifeEvents: Boolean, val trace: String, val call: Call, val emit: (Map<String, Any>) -> Unit) {
     var seq = 0
     var opened = false
     val startedNanos = System.nanoTime()
@@ -60,24 +60,25 @@ internal class WanpetChatStreams(
   }
   private val lock = Any()
   private val streams = mutableMapOf<String, Stream>()
-  private val network = Executors.newFixedThreadPool(4)
+  private val network = Executors.newFixedThreadPool(5)
   private val timer = Executors.newSingleThreadScheduledExecutor()
   private var foreground = initialForeground
   private var closed = false
   private val client = OkHttpClient.Builder()
-    .dispatcher(Dispatcher(network).apply { maxRequests = 4; maxRequestsPerHost = 4 })
+    .dispatcher(Dispatcher(network).apply { maxRequests = 5; maxRequestsPerHost = 5 })
     .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false)
     .connectTimeout(headerTimeoutMillis, TimeUnit.MILLISECONDS)
     .readTimeout(idleTimeoutMillis, TimeUnit.MILLISECONDS)
     .callTimeout(0, TimeUnit.MILLISECONDS).build()
 
-  fun start(id: String, baseURL: String, turnId: String, token: String, after: Double, emit: (Map<String, Any>) -> Unit) {
+  fun start(id: String, baseURL: String, turnId: String, token: String, after: Double, lifeEvents: Boolean = false, emit: (Map<String, Any>) -> Unit) {
     val base = try { URI(baseURL) } catch (_: Exception) { throw StreamException("INVALID_ENDPOINT") }
     val allowed = base.scheme == "https" || (development && base.scheme == "http" && base.host in listOf("localhost", "127.0.0.1") && base.port > 0)
     if (!allowed || base.host == null || base.userInfo != null || base.fragment != null || base.query != null) throw StreamException("INVALID_ENDPOINT")
     if (!Regex("^[A-Za-z0-9_-]{16,128}$").matches(id) || !Regex("^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$").matches(turnId) ||
       token.isBlank() || token.length > 4096 || token.any { it.code !in 33..126 } || !after.isFinite() || after < 0 || after > 9007199254740991.0 || after != kotlin.math.floor(after)) throw StreamException("INVALID_INPUT")
-    val request = Request.Builder().url(baseURL.trimEnd('/') + "/me/pet/chat/$turnId/stream")
+    val path = if (lifeEvents) "/me/pets/$turnId/events/stream" else "/me/pet/chat/$turnId/stream"
+    val request = Request.Builder().url(baseURL.trimEnd('/') + path)
       .header("Authorization", "Bearer $token").header("Accept", "text/event-stream")
       .header("Cache-Control", "no-cache").header("Accept-Encoding", "identity")
       .header("X-Wanpet-Chat-Faces", "2")
@@ -86,9 +87,10 @@ internal class WanpetChatStreams(
       if (closed) throw StreamException("SSE_UNAVAILABLE")
       if (!foreground) throw StreamException("STREAM_BACKGROUND")
       if (streams.containsKey(id)) throw StreamException("INVALID_INPUT")
-      if (streams.size >= 4) throw StreamException("STREAM_LIMIT")
+      val sameKind = streams.values.count { it.lifeEvents == lifeEvents }
+      if (sameKind >= (if (lifeEvents) 1 else 4)) throw StreamException("STREAM_LIMIT")
       val traceId = MessageDigest.getInstance("SHA-256").digest(turnId.toByteArray(Charsets.UTF_8)).take(6).joinToString("") { "%02x".format(it.toInt() and 255) }
-      val stream = Stream(id, traceId, client.newCall(request.build()), emit)
+      val stream = Stream(id, lifeEvents, traceId, client.newCall(request.build()), emit)
       streams[id] = stream
       trace(stream, "native_start")
       stream.deadline = timer.schedule({ finish(stream, mapOf("type" to "error", "code" to "SSE_HEADER_TIMEOUT")) }, headerTimeoutMillis, TimeUnit.MILLISECONDS)

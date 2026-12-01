@@ -1,0 +1,6 @@
+# Review deliverables and artwork for this design edition.
+!assets/*.png
+!assets/*.jpg
+!assets/*.gif
+!boards/*.png
+!overview.jpg

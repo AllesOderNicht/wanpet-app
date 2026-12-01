@@ -10,7 +10,7 @@ export function metroAssetUri(uri: string, server: string): string {
 }
 export function installMetroAssets() {
   if (!__DEV__) return;
-  const resolveAssetSource = require('react-native/Libraries/Image/resolveAssetSource').default;
+  const resolveAssetSource = require('react-native').Image.resolveAssetSource;
   resolveAssetSource.addCustomSourceTransformer((resolver: { serverUrl: string | null; isLoadedFromServer(): boolean; assetServerURL(): { uri: string } }) => {
     if (!resolver.serverUrl || !resolver.isLoadedFromServer()) return null;
     const source = resolver.assetServerURL(), uri = metroAssetUri(source.uri, resolver.serverUrl);

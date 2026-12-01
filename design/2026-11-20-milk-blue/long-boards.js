@@ -1,0 +1,1 @@
+window.longBoards = ["care", "care-restricted", "care-offline", "care-record", "care-pending", "care-away", "care-cushion", "bag-stock", "bag-pending", "bag-offline", "bag-away", "collection", "collection-more", "chat-keyboard", "chat-upload-retry", "chat-reply-failed", "chat-proposal", "chat-drawing", "chat-unknown", "chat-drawing-failed", "chat-picture"];

@@ -1,0 +1,187 @@
+{
+  "id": "wanpet_red_panda_auth_cards_v1",
+  "author": "Wanpet, using OpenAI image generation",
+  "license": "Original artwork generated for the Wanpet project",
+  "usage": "丸宠 App 账号登录、注册纸卡。包含原创小熊猫、纸面、手写标签与笔刷按钮。",
+  "reviewStatus": "Design selected by the user on 2026-12-01",
+  "original": {
+    "generator": "OpenAI built-in ImageGen",
+    "date": "2026-12-01",
+    "file": "exec-aecfbb9c-6508-4161-a7d9-7a6fee268533.png",
+    "sha256": "b6091866fe32e70b236b9cd358aa3d7b37951d8d349d95d5f8f636d48e8d31df",
+    "size": [
+      1261,
+      1247
+    ]
+  },
+  "artDirection": "并排的登录丸宠与注册丸宠；白底、细墨线纸卡与折角，暖栗色水彩小熊猫从卡沿探头，表单横线，黑色笔刷按钮。",
+  "artboards": {
+    "size": [
+      602,
+      1228
+    ],
+    "loginOrigin": [
+      20,
+      10
+    ],
+    "registerOrigin": [
+      639,
+      10
+    ]
+  },
+  "export": "Paper and mascot pixels are sampled from each approved artboard. Handwritten glyphs and pen rules are separated onto transparent backgrounds, using original coordinates in labels.ts. The black button silhouette and dry-brush openings are traced into compound SVG paths in brush.ts. System bars, live inputs and interaction state belong to the native interface.",
+  "files": [
+    {
+      "name": "brush.ts",
+      "sha256": "88a5521b9e2d1e70536d8da6c05f2ca5d1bf6d63db57556e816846f2caf9c607"
+    },
+    {
+      "name": "labels.ts",
+      "sha256": "219e6b15838d0fffb7758d5d0a7abd6cbaa62a160c64d045904298cdcbbba985"
+    },
+    {
+      "name": "login-email-rule.png",
+      "sha256": "9934ce613315d1052da4a6c8f8f4556bdc7174c2239f09e51caf4b9353de3a7c",
+      "size": [
+        446,
+        7
+      ]
+    },
+    {
+      "name": "login-email.png",
+      "sha256": "8d90ac6ee0cf1848bf461a74bd819c8293f092f312e8f3484bade6e9dad01dc2",
+      "size": [
+        68,
+        35
+      ]
+    },
+    {
+      "name": "login-paper.png",
+      "sha256": "a6e66aa49d21cf1fc7495fabfae6ab1b248d76c4b1ba06d4a527f4f74f6fc6bd",
+      "size": [
+        602,
+        1228
+      ]
+    },
+    {
+      "name": "login-password-rule.png",
+      "sha256": "5146891bd4ea071a67d69429924442979beae068a1c3981837d0ae25635d57f1",
+      "size": [
+        449,
+        9
+      ]
+    },
+    {
+      "name": "login-password.png",
+      "sha256": "f0d44b9bdcd1a966940c7dbc0b8c430ffd0be79c2dd2e064fd8b55a89f01c421",
+      "size": [
+        73,
+        36
+      ]
+    },
+    {
+      "name": "login-submit.png",
+      "sha256": "a6f8bf25f8ab313e79a85f92990c87ab52b1d4745a2589b0dfd54eae07a744bb",
+      "size": [
+        106,
+        49
+      ]
+    },
+    {
+      "name": "login-switch-link.png",
+      "sha256": "908a2a5b511211566a0701198c6eac981391bf46a88b9be6efcd89bf9935cbf7",
+      "size": [
+        281,
+        50
+      ]
+    },
+    {
+      "name": "login-title.png",
+      "sha256": "696de1da3bfcdbb6eb9ed8a402b817cce145daf5bd10b4fd1a00652036c3ca4b",
+      "size": [
+        336,
+        80
+      ]
+    },
+    {
+      "name": "register-email-rule.png",
+      "sha256": "daf8c20b9a569ba9bb5ead7d3cf78cdd2c1e2b6442a2a3cba988c7eddb4c07f4",
+      "size": [
+        464,
+        7
+      ]
+    },
+    {
+      "name": "register-email.png",
+      "sha256": "53c27e9c9f5d78e54f364ee0eef06ca2f1c46d7fcaa49d5f86d2bec06264b8a5",
+      "size": [
+        67,
+        36
+      ]
+    },
+    {
+      "name": "register-paper.png",
+      "sha256": "deb4b8b7ffdf06a43f19be28efb36a3054e88c48869c0e73962c39aa0e7d6cce",
+      "size": [
+        602,
+        1228
+      ]
+    },
+    {
+      "name": "register-password-rule.png",
+      "sha256": "a37b114164687430aa0762812b69c7618047941cf2bdd2d27ea29b7631cb2c7a",
+      "size": [
+        466,
+        7
+      ]
+    },
+    {
+      "name": "register-password.png",
+      "sha256": "9212a88da34480ab3cbef624c2137a747510fa11e89ed6921977be20bc941bd4",
+      "size": [
+        71,
+        36
+      ]
+    },
+    {
+      "name": "register-submit.png",
+      "sha256": "80d3790de77fc28226dc34f421783857af3c269b5782bbc0ee03b29ab5f75b61",
+      "size": [
+        203,
+        51
+      ]
+    },
+    {
+      "name": "register-switch-link.png",
+      "sha256": "bfb4b36c8797389ac931ae0eb5c412ab8d885c823ad04a17d58f8ed0ea10ff3b",
+      "size": [
+        282,
+        50
+      ]
+    },
+    {
+      "name": "register-title.png",
+      "sha256": "ad1ac0db4b4e761410119c1e9a8d4d04be8a9e484ad49809e2a6e9e405e7920f",
+      "size": [
+        338,
+        77
+      ]
+    },
+    {
+      "name": "register-username-rule.png",
+      "sha256": "b4eae4e21b898d89e56904e9feb13f162d70c9127620e1b0942e402dedb52da2",
+      "size": [
+        463,
+        6
+      ]
+    },
+    {
+      "name": "register-username.png",
+      "sha256": "cdec8e422bad20920f0d0d40e13f83155a4393be2b4c6ade9840051b2264e610",
+      "size": [
+        98,
+        35
+      ]
+    }
+  ]
+}

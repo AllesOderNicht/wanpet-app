@@ -11,7 +11,7 @@ import type { CatState } from '../src/cat-life';
 import type { CatLifeRequest } from '@wanpet/contracts' with { 'resolution-mode': 'import' };
 const url = process.env.TEST_DATABASE_URL;
 if (!url || !/^wanpet_test(?:_[a-z0-9]+)?$/.test(new URL(url).pathname.slice(1))) throw new Error('Isolated TEST_DATABASE_URL required');
-test('cat life PostgreSQL and HTTP acceptance', async t => {
+test('cat life MySQL and HTTP acceptance', async t => {
   const config = loadConfig({ NODE_ENV: 'test', DATABASE_URL: url, PORT: '0', CLIENT_ORIGIN: 'http://localhost:5173' });
   let app = await createApp(config); await app.listen(0, '127.0.0.1');
   let game = app.get(GameService), db = app.get(Database), cats = app.get(CatLifeService);

@@ -84,7 +84,7 @@ test('Jev calls share one in-flight request, omit identity, cap cost and fail lo
   assert.equal(await failing.decide('cat', 0, state, 'observe', options, now), undefined);
 });
 test('Jev configuration rejects partial, insecure and unsupported settings explicitly', () => {
-  const env = { NODE_ENV: 'test', DATABASE_URL: 'postgresql://localhost/wanpet_test', CLIENT_ORIGIN: 'http://localhost:5173' };
+  const env = { NODE_ENV: 'test', DATABASE_URL: 'mysql://localhost/wanpet_test', CLIENT_ORIGIN: 'http://localhost:5173' };
   assert.equal(loadConfig(env).jev, undefined);
   assert.equal(loadConfig({ ...env, TOKEN_HUB_API_KEY: 'private' }).jev?.model, 'jev-1.14');
   for (const patch of [{ PET_LIFE_MODEL: 'jev-1.14' }, { TOKEN_HUB_API_KEY: 'private', TOKEN_HUB_API_BASE_URL: 'http://example.test/v1' }, { TOKEN_HUB_API_KEY: 'private', PET_LIFE_MODEL: 'chat' }, { TOKEN_HUB_API_KEY: 'private', PET_LIFE_DAILY_CALLS: 'unlimited' }]) assert.throws(() => loadConfig({ ...env, ...patch }));

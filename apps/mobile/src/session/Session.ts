@@ -47,6 +47,7 @@ export class Session {
   }
   subscribe = (listener: () => void) => {this.listeners.add(listener); return () => {this.listeners.delete(listener);};};
   getSnapshot = () => this.state;
+  get accountGeneration() { return this.generation; }
   clearError() {this.set({error: null});}
   private set(value: Partial<SessionState>) {this.state = {...this.state, ...value}; this.listeners.forEach(fn => fn());}
   private journalKey() {return JSON.stringify([this.options.baseURL, this.state.account?.id]);}

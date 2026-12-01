@@ -88,7 +88,7 @@ export function ChatPage({session,platform,surface,initialMode='chat',focusTurnI
  const completedRefresh=useMemo(()=>new Map<string,string>(),[identity]);
  const current=()=>alive.current&&identityRef.current===identity&&session.state.account?.id===owner&&session.state.snapshot?.pet.id===petId;
  const pageActive=useRef(active&&!showMemories);pageActive.current=active&&!showMemories;
- const images=useImageDraft(session,platform,current,`${owner}:${petId}`),[imageIntent,setImageIntent]=useState(initialMode==='create'),pendingSend=useRef(false);
+ const images=useImageDraft(session,platform,current,`${owner}:${petId}`,active&&!showMemories),[imageIntent,setImageIntent]=useState(initialMode==='create'),pendingSend=useRef(false);
 
  function accept(next:ChatHistory){
   if(!current()||next.petId!==petId)return;

@@ -32,6 +32,108 @@ test('uploading a photo alone does not send a message or request generation',asy
  expect(f.session.chatWrite).toHaveBeenCalledWith('/me/pet/chat',{text:'',surface:'interior',imageIds:[imageId]});
  expect(button('移除图片')).toBeUndefined();
 });
+async function selectChatPhotos(...photos: string[]) {
+ (launchImageLibrary as jest.Mock).mockResolvedValueOnce({
+  assets:photos.map(data => ({uri:'file:///'+data+'.jpg',base64:data,fileSize:3})),
+ });
+ await act(async()=>button('添加图片').props.onPress());
+ await act(async()=>button('选图片').props.onPress());
+}
+
+function holdNextUpload(session:Session) {
+ let finish!:()=>void;
+ (session.imageUpload as jest.Mock).mockImplementationOnce(()=>new Promise(resolve=>{
+  finish=()=>resolve(image);
+ }));
+ return ()=>act(async()=>{finish();});
+}
+
+test.each(['unmount','leave and return','switch account'] as const)(
+ 'a photo batch stops before the next upload on %s', async transition=>{
+  const f=fixture();
+  const page=(active=true)=><ChatPage {...f} surface="interior" active={active}/>;
+  await act(async()=>{mounted=Renderer.create(page());});
+  const finish=holdNextUpload(f.session);
+  await selectChatPhotos('AAAA','BBBB');
+  expect(f.session.imageUpload).toHaveBeenCalledTimes(1);
+
+  if(transition==='unmount') {
+   await act(async()=>{mounted!.unmount();mounted=undefined;});
+  } else if(transition==='leave and return') {
+   await act(async()=>mounted!.update(page(false)));
+   await act(async()=>mounted!.update(page()));
+  } else {
+   f.session.state.account={...f.session.state.account!,id:'another-account'};
+   await act(async()=>mounted!.update(page()));
+  }
+  await finish();
+  expect((f.session.imageUpload as jest.Mock).mock.calls.map(([data])=>data)).toEqual(['AAAA']);
+ });
+
+test('a late photo from the previous account cannot unlock the new upload',async()=>{
+ const f=fixture();
+ const page=()=><ChatPage {...f} surface="interior"/>;
+ await act(async()=>{mounted=Renderer.create(page());});
+ const finishOld=holdNextUpload(f.session);
+ await selectChatPhotos('AAAA','BBBB');
+ f.session.state.account={...f.session.state.account!,id:'another-account'};
+ await act(async()=>mounted!.update(page()));
+ const finishNew=holdNextUpload(f.session);
+ await selectChatPhotos('CCCC');
+ await finishOld();
+ await act(async()=>button('添加图片').props.onPress());
+ expect(button('选图片').props.disabled).toBe(true);
+ expect((f.session.imageUpload as jest.Mock).mock.calls.map(([data])=>data)).toEqual(['AAAA','CCCC']);
+ await finishNew();
+ expect(button('选图片').props.disabled).toBe(false);
+});
+
+test('a picker opened before reauthentication cannot start a photo upload',async()=>{
+ const f=fixture();
+ let generation=1;
+ Object.defineProperty(f.session,'accountGeneration',{get:()=>generation});
+ let finishPicker!:()=>void;
+ (launchImageLibrary as jest.Mock).mockImplementationOnce(()=>new Promise(resolve=>{
+  finishPicker=()=>resolve({assets:[{uri:'file:///old.jpg',base64:'AAAA',fileSize:3}]});
+ }));
+ await act(async()=>{mounted=Renderer.create(<ChatPage {...f} surface="interior"/>);});
+ await act(async()=>button('添加图片').props.onPress());
+ await act(async()=>button('选图片').props.onPress());
+ // The credential can change before React receives the new account snapshot.
+ generation++;
+ await act(async()=>finishPicker());
+ expect(f.session.imageUpload).not.toHaveBeenCalled();
+});
+
+test('completed attachments stay available after leaving and reopening the chat',async()=>{
+ const f=fixture();
+ const page=(active=true)=><ChatPage {...f} surface="interior" active={active}/>;
+ const secondId='00000000-0000-0000-0000-000000000003';
+ (f.session.imageUpload as jest.Mock).mockResolvedValueOnce(image).mockResolvedValueOnce({...image,id:secondId});
+ await act(async()=>{mounted=Renderer.create(page());});
+ await selectChatPhotos('AAAA','BBBB');
+ await act(async()=>mounted!.update(page(false)));
+ await act(async()=>mounted!.update(page()));
+ await act(async()=>button('发送').props.onPress());
+ expect(f.session.chatWrite).toHaveBeenCalledWith('/me/pet/chat',{text:'',surface:'interior',imageIds:[imageId,secondId]});
+});
+
+test('only the reopened chat can retry its failed attachment',async()=>{
+ const f=fixture();
+ const page=(active=true)=><ChatPage {...f} surface="interior" active={active}/>;
+ (f.session.imageUpload as jest.Mock).mockRejectedValueOnce(Error('NETWORK'));
+ await act(async()=>{mounted=Renderer.create(page());});
+ await selectChatPhotos('AAAA');
+ const oldRetry=button('重试上传').props.onPress;
+ await act(async()=>mounted!.update(page(false)));
+ await act(async()=>mounted!.update(page()));
+ await act(async()=>oldRetry());
+ expect(f.session.imageUpload).toHaveBeenCalledTimes(1);
+ await act(async()=>button('重试上传').props.onPress());
+ const calls=(f.session.imageUpload as jest.Mock).mock.calls;
+ expect(calls).toEqual([['AAAA',calls[0][1]],['AAAA',calls[0][1]]]);
+});
+
 test('an uncertain upload retries with the same idempotency key; explicit drawing marks the request',async()=>{
  const f=fixture();(launchImageLibrary as jest.Mock).mockResolvedValueOnce({assets:[{uri:'file:///test.jpg',base64:'AAAA',fileSize:3}]});
  (f.session.imageUpload as jest.Mock).mockRejectedValueOnce(Error('NETWORK'));

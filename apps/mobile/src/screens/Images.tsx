@@ -1,4 +1,4 @@
-import React,{useEffect,useRef,useState} from 'react';
+import React,{useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
 import {AppState,Image,Pressable,ScrollView,StyleSheet,Text,View} from 'react-native';
 import {launchCamera,launchImageLibrary} from 'react-native-image-picker';
 import type {ImageJobView,MediaView,ImageBudgetView} from '../../../../packages/contracts/src/index';
@@ -51,27 +51,63 @@ export function ImageBudget({session}:{session:Session}){
  return value?<Copy style={styles.note}>今日共享绘图额度还剩 ¥{(Math.max(0,value.limitFen-value.usedFen)/100).toFixed(2)} · {new Date(value.resetsAt).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})} 重置</Copy>:null;
 }
 type DraftImage={key:string;uri:string;data:string;asset?:MediaView;error?:string;previewFailed?:boolean};
-export function useImageDraft(session:Session,platform:PlatformBridge,current:()=>boolean,identity:string) {
+export function useImageDraft(session:Session,platform:PlatformBridge,current:()=>boolean,identity:string,active=true) {
  const[items,setItems]=useState<DraftImage[]>([]),[working,setWorking]=useState(false),[error,setError]=useState('');
- const removed=useRef(new Set<string>()),busy=useRef(false),all=useRef<DraftImage[]>([]);all.current=items;
- useEffect(()=>{setItems([]);setError('');setWorking(false);removed.current.clear();busy.current=false;},[identity]);
- async function upload(item:DraftImage){
-  try{const result=await session.imageUpload(item.data,item.key);if(!wire.media(result))throw new Error('INVALID_RESPONSE');if(!current())return;
+ const removed=useRef(new Set<string>()),all=useRef<DraftImage[]>([]);all.current=items;
+ const generation=session.accountGeneration;
+ const view=useMemo<{visible:boolean;batch:symbol|null}>(()=>({visible:false,batch:null}),[session,identity,generation,active]);
+ useLayoutEffect(()=>{
+  setItems([]);setError('');setWorking(false);removed.current.clear();
+ },[session,identity,generation]);
+ useLayoutEffect(()=>{
+  view.visible=active;
+  if(!active) {
+   setItems(previous=>previous.filter(item=>item.asset||item.error));
+   setWorking(false);
+  }
+  return ()=>{view.visible=false;view.batch=null;};
+ },[view,active]);
+
+ function beginBatch() {
+  if(!view.visible||view.batch||!current()||session.accountGeneration!==generation)return;
+  const token=Symbol();
+  view.batch=token;setWorking(true);
+  return token;
+ }
+ function ownsBatch(token:symbol) {
+  return view.batch===token && current() && session.accountGeneration===generation;
+ }
+ function finishBatch(token:symbol) {
+  if(!ownsBatch(token))return;
+  view.batch=null;setWorking(false);
+ }
+ async function upload(item:DraftImage,token:symbol){
+  try{const result=await session.imageUpload(item.data,item.key);if(!ownsBatch(token))return;if(!wire.media(result))throw new Error('INVALID_RESPONSE');
    if(removed.current.has(item.key)){void session.discardImage(result.id,platform.newKey()).catch(()=>{});return;}
    setItems(previous=>previous.map(p=>p.key===item.key?{...p,asset:result,error:undefined,previewFailed:false,data:''}:p));
-  }catch(e){if(current())setItems(previous=>previous.map(p=>p.key===item.key?{...p,error:imageErrors[e instanceof Error?e.message:'']??'上传中断，可以重试。'}:p));}
+  }catch(e){if(ownsBatch(token))setItems(previous=>previous.map(p=>p.key===item.key?{...p,error:imageErrors[e instanceof Error?e.message:'']??'上传中断，可以重试。'}:p));}
  }
  async function pick(camera:boolean){
-  if(busy.current||all.current.length>=4)return;busy.current=true;setWorking(true);setError('');
+  if(all.current.length>=4)return;
+  const token=beginBatch();if(!token)return;
+  setError('');
   try{const options={mediaType:'photo' as const,includeBase64:true,maxWidth:2048,maxHeight:2048,quality:0.9 as const,selectionLimit:4-all.current.length,assetRepresentationMode:'compatible' as const};
-   const result=await(camera?launchCamera({...options,saveToPhotos:false}):launchImageLibrary(options));if(!current()||result.didCancel)return;
+   const result=await(camera?launchCamera({...options,saveToPhotos:false}):launchImageLibrary(options));if(!ownsBatch(token)||result.didCancel)return;
    if(result.errorCode)throw new Error(result.errorCode==='permission'?'请允许相机或照片访问，也可以继续文字聊天。':'暂时无法打开照片，请稍后再试。');
    const picked:DraftImage[]=[];
    for(const asset of (result.assets??[]).slice(0,4-all.current.length)){if(!asset.base64||!asset.uri)throw new Error('无法读取这张图片。');if((asset.fileSize??0)>10*1024*1024)throw new Error(imageErrors.IMAGE_TOO_LARGE);picked.push({key:platform.newKey(),uri:asset.uri,data:asset.base64});}
-   setItems(previous=>[...previous,...picked]);for(const item of picked)await upload(item);
-  }catch(e){if(current())setError(e instanceof Error?e.message:'无法选择图片。');}finally{busy.current=false;if(current())setWorking(false);}
+   setItems(previous=>[...previous,...picked]);
+   for(const item of picked) {
+    if(!ownsBatch(token))break;
+    await upload(item,token);
+   }
+  }catch(e){if(ownsBatch(token))setError(e instanceof Error?e.message:'无法选择图片。');}finally{finishBatch(token);}
  }
- async function retry(item:DraftImage){if(busy.current)return;busy.current=true;setWorking(true);setItems(previous=>previous.map(p=>p.key===item.key?{...p,error:undefined}:p));try{await upload(item);}finally{busy.current=false;if(current())setWorking(false);}}
+ async function retry(item:DraftImage){
+  const token=beginBatch();if(!token)return;
+  setItems(previous=>previous.map(p=>p.key===item.key?{...p,error:undefined}:p));
+  try{await upload(item,token);}finally{finishBatch(token);}
+ }
  function remove(item:DraftImage){removed.current.add(item.key);setItems(previous=>previous.filter(p=>p.key!==item.key));if(item.asset)void session.discardImage(item.asset.id,platform.newKey()).catch(()=>{});}
  function clear(){setItems([]);setError('');removed.current.clear();}
  function previewState(item:DraftImage,failed:boolean){

@@ -17,6 +17,8 @@ import { BehaviorScheduler } from '../src/behavior-scheduler';
 import { JevDecisions } from '../src/jev';
 import { GenerationWorkflow } from '../src/generation-workflow';
 import { EnvironmentService } from '../src/environment';
+import { createLifetime } from '../src/pet-lifetime';
+import { HOUR } from '../src/lifetime-rules';
 import type { CatState } from '../src/cat-life';
 import type { AgentRequest } from '../src/pet-agent';
 import type { ContentManifest } from '@wanpet/contracts' with { 'resolution-mode': 'import' };
@@ -364,5 +366,154 @@ test('server-owned companion acceptance', { timeout: 60000 }, async t => {
       assert.equal(purged.context, null); assert.equal(purged.request, null); assert.ok(purged.result);
       assert.ok(await db.actionEffectLedger.count({ where: { execution: { petId } } }) > 0);
     });
+    await t.test('choosing drink again holds the active execution, including after it took the last water portion', async sub => {
+      const previousBehavior = behavior;
+      sub.after(() => { behavior = previousBehavior; });
+      behavior = 'drink';
+      for (const portions of [2, 1]) {
+        const account = await game.register(`${randomUUID()}@example.test`, '小陈', 'local companion test password');
+        const owner = await game.authenticate('Bearer ' + account.accessToken);
+        const petId = (await game.initialize(owner, 'init')).snapshot.pet.id;
+        const initial = await companion.snapshot(owner, petId);
+        const room = await db.chatRoom.create({ data: { petId } });
+        const turn = await db.chatTurn.create({ data: {
+          petId, sessionId: owner.sessionId, epoch: room.epoch, userText: '喝点水吧', status: 'running',
+        } });
+        const row = await db.petState.findUniqueOrThrow({ where: { petId } });
+        const state = row.state as unknown as CatState;
+        state.facilities.water.portions = portions;
+        await db.petState.update({ where: { petId }, data: { state: JSON.parse(JSON.stringify(state)) } });
+        const decide = (key: string) => companion.decide(owner.accountId, petId, { key, intent: '喝点水吧', turnId: turn.id }, owner);
+        assert.equal((await decide('first-drink')).status, 'applied');
+        const drinking = await companion.snapshot(owner, petId);
+        assert.equal(drinking.execution?.status, 'active');
+        assert.equal(drinking.life.facilities!.water.portions, portions - 1);
+
+        const first = await db.contentVersion.findUniqueOrThrow({ where: { id: drinking.execution!.contentVersionId } });
+        assert.ok(first.manifest && typeof first.manifest === 'object' && !Array.isArray(first.manifest));
+        const id = randomUUID(), appearanceVersionId = initial.appearanceVersionId;
+        await db.contentVersion.create({ data: { id, appearanceVersionId, semanticKey: 'drink', label: '换个姿势喝水',
+          kind: 'action', manifest: { ...first.manifest, contentVersionId: id },
+          capabilities: { create: { petId, appearanceVersionId } },
+        } });
+
+        const held = await decide('continue-drinking');
+        assert.equal(held.status, 'held');
+        assert.equal(held.kind, 'hold');
+        const after = await companion.snapshot(owner, petId);
+        assert.deepEqual(after.execution, drinking.execution);
+        assert.equal(after.life.facilities!.water.portions, portions - 1);
+        assert.equal(await db.actionExecution.count({ where: { petId } }), 1);
+        const effects = await db.actionEffectLedger.findMany({ where: { executionId: drinking.execution!.id } });
+        assert.deepEqual(effects.map(effect => effect.phase), ['active']);
+      }
+    });
   } finally { await app.close(); await rm(root, { recursive: true, force: true }); }
 });
+
+for (const scenario of [
+  { name: 'invitation commits first at the reading deadline', offsetMs: 0, snapshotFirst: false, completed: true },
+  { name: 'snapshot settles reading before the invitation commits', offsetMs: 1, snapshotFirst: true, completed: true },
+  { name: 'invitation interrupts reading before its deadline', offsetMs: -1, snapshotFirst: false, completed: false },
+  { name: 'unrelated care changes the revision after reading was already settled', offsetMs: 1, snapshotFirst: false, completed: true, conflict: 'care' },
+  { name: 'a due life event changes mood and memory during inference', offsetMs: 1, snapshotFirst: false, completed: true, conflict: 'story' },
+]) {
+  const outcome = scenario.conflict ? 'is rejected' : 'changes reading to drinking once';
+  test(`a chat invitation ${outcome} when ${scenario.name}`, async t => {
+    const db = new Database({ datasources: { db: { url } } });
+    t.after(() => db.$disconnect());
+    const game = new GameService(db);
+    const jev = new JevDecisions();
+    const companion = new CompanionService(game, new EnvironmentService(game), jev);
+    let now = (await databaseNow(db)).getTime();
+    t.mock.method(require('../src/database'), 'databaseNow', async () => new Date(now));
+    const account = await game.register(`${randomUUID()}@example.test`, '小陈', 'local companion test password');
+    const owner = await game.authenticate('Bearer ' + account.accessToken);
+    const petId = (await game.initialize(owner, 'init')).snapshot.pet.id;
+    const room = await db.chatRoom.create({ data: { petId } });
+    const turn = await db.chatTurn.create({ data: {
+      petId, sessionId: owner.sessionId, epoch: room.epoch, status: 'running', userText: '去喝点水吧',
+    } });
+
+    let calls = 0;
+    let beforeReply = async () => {};
+    jev.select = async (_context, candidates) => {
+      calls++;
+      const activity = calls === 1 ? 'read' : 'drink';
+      const choice = Object.entries(candidates).find(([, c]) => c.kind === 'action' && c.semanticKey === activity)?.[0];
+      assert.ok(choice, `Expected ${activity} in the offered candidates`);
+      await beforeReply();
+      return { request: {}, response: { choice }, choice, error: null, httpStatus: 200, latencyMs: 1 };
+    };
+    const initial = await companion.snapshot(owner, petId);
+    const reading = await companion.decide(owner.accountId, petId, { key: 'start-reading', intent: '看书' }, owner);
+    assert.equal(reading.status, 'applied');
+    const execution = await db.actionExecution.findFirstOrThrow({ where: { petId, runId: reading.runId } });
+    now = execution.endsAt.getTime() - 1000;
+    const storyId = randomUUID();
+    if (scenario.conflict === 'story') {
+      const deadline = execution.endsAt.getTime();
+      await db.$transaction(async tx => {
+        await createLifetime(tx, petId, new Date(deadline - 25 * HOUR), 'UTC', 'legacy');
+        await tx.petLifetime.update({ where: { petId }, data: { settledHours: 24, nextAt: execution.endsAt } });
+        await tx.petStoryEvent.create({ data: {
+          id: storyId, petId, accountId: owner.accountId, originRunId: reading.runId, memoryEpoch: 0,
+          createdAt: new Date(deadline - 24 * HOUR), expiresAt: execution.endsAt, draft: {
+            targetId: null, subject: '窗外的响声', content: '窗外传来一声响。', currentState: '等候回应',
+            expectedDuration: '一天', possibleImpact: '心情', autonomous: { reaction: '它有些不安。', effect: 'uneasy' },
+            options: [{ label: '看看窗外', reaction: '它抬起头。', effect: 'curious' },
+              { label: '陪它坐坐', reaction: '它放松下来。', effect: 'relaxed' }],
+          },
+        } });
+      });
+    }
+    if (scenario.conflict === 'care') {
+      now = execution.endsAt.getTime();
+      assert.equal((await companion.snapshot(owner, petId)).execution?.status, 'completed');
+    }
+
+    // Advance the business clock while Jev is outside the transaction. A separate
+    // snapshot can win the account lock before Jev returns its selected action.
+    beforeReply = async () => {
+      now = execution.endsAt.getTime() + scenario.offsetMs;
+      if (scenario.snapshotFirst) {
+        const settled = await companion.snapshot(owner, petId);
+        assert.equal(settled.execution?.status, 'completed');
+      }
+      if (scenario.conflict === 'care') {
+        const beforeCare = await companion.snapshot(owner, petId);
+        const care = await companion.care(owner, petId, randomUUID(), {
+          operation: 'clean_toilet', source: 'basic', expectedRevision: beforeCare.life.revision,
+        });
+        assert.equal(care.body.life.revision, beforeCare.life.revision + 1);
+      }
+    };
+    const invitation = { key: 'invite-drink', intent: '去喝点水吧', turnId: turn.id, callId: 'invite-drink' };
+    const drink = await companion.decide(owner.accountId, petId, invitation, owner);
+    assert.equal(drink.status, scenario.conflict ? 'stale_rejected' : 'applied');
+    if (scenario.conflict === 'story') {
+      const state = await db.petState.findUniqueOrThrow({ where: { petId } });
+      assert.equal((state.state as unknown as CatState).mood.label, 'uneasy');
+      assert.equal((await db.petStoryEvent.findUniqueOrThrow({ where: { id: storyId } })).status, 'resolved');
+      assert.equal(await db.memoryEntry.count({ where: { sourceEventId: storyId, status: 'active' } }), 1);
+    }
+    assert.deepEqual(await companion.decide(owner.accountId, petId, invitation, owner), drink);
+    assert.equal(calls, 2);
+
+    const after = await companion.snapshot(owner, petId);
+    assert.equal(after.life.intent?.activity, scenario.conflict ? 'read' : 'drink');
+    assert.equal(after.execution?.status, scenario.conflict ? 'completed' : 'active');
+    if (scenario.conflict) assert.equal(after.execution?.id, execution.id);
+    const startedDrinks = scenario.conflict ? 0 : 1;
+    assert.equal(after.life.facilities!.water.portions, initial.life.facilities!.water.portions - startedDrinks);
+    assert.equal(after.life.facilities!.reading.sessions, initial.life.facilities!.reading.sessions + Number(scenario.completed));
+    const previous = await db.actionExecution.findUniqueOrThrow({ where: { id: execution.id }, include: { effects: true } });
+    const phase = scenario.completed ? 'completed' : 'interrupted';
+    assert.equal(previous.status, phase);
+    assert.equal(previous.completedAt?.getTime(), scenario.completed ? execution.endsAt.getTime() : now);
+    assert.deepEqual(previous.effects.map(effect => effect.phase).sort(), ['active', phase]);
+    const completedNotes = await db.lifeEvent.count({ where: { petId, kind: 'completed' } });
+    assert.equal(completedNotes, Number(scenario.completed));
+    assert.equal(await db.actionExecution.count({ where: { petId, runId: drink.runId } }), startedDrinks);
+  });
+}

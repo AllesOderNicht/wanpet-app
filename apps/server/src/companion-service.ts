@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { petWorldContext } from './pet-world';
-import { assertPetAlive, petCanAct, petIsActive, petIsAlive, projectLifetime, consumeLifetimeMeal } from './pet-lifetime';
+import { applyLifetimeVitals, assertPetAlive, consumeLifetimeMeal, loadSettledLifetime, petCanAct, petIsActive, petIsAlive, projectLifetime } from './pet-lifetime';
 import { invalidEventEvidence } from './event-evidence';
 import { eventCard, eventMemoryTerms } from './life-event-rules';
 import { Prisma, type PetState } from '@prisma/client';
@@ -21,6 +21,25 @@ import { conversationContext, proactiveAllowed } from './chat-context';
 
 const json = (value: unknown) => value as Prisma.InputJsonValue;
 const traceWindow = 48 * 3600000;
+
+function isRunning(intent: CatState['intent'], semanticKey: string, contentId: string) {
+  return intent?.stage === 'active' && (intent.semanticKey === semanticKey || intent.contentVersionId === contentId);
+}
+
+function canStartAction(state: CatState, key: string, fullness?: number) {
+  if (key === 'eat' && fullness !== undefined && fullness > 7500) return false;
+  return !Object.hasOwn(ACTIVITIES, key) || !activityUnavailable(state, key as keyof typeof ACTIVITIES);
+}
+
+function onlyFinishedPreviousAction(before: PetState, after: PetState) {
+  const previous = (before.state as unknown as CatState).intent;
+  const current = (after.state as unknown as CatState).intent;
+  // Natural completion alone keeps the execution ID and advances its active intent by one revision.
+  return after.revision === before.revision + 1 && before.executionId !== null && after.executionId === before.executionId
+    && previous?.id === before.executionId && previous.stage === 'active'
+    && current?.id === before.executionId && current.stage === 'completed';
+}
+
 export class CompanionService {
   constructor(readonly game: GameService, readonly environment: EnvironmentService, readonly jev: JevDecisions, private utterancesEnabled = false, private eventsEnabled = true) {}
   async lock(tx: Transaction, accountId: string) { await tx.$queryRaw`SELECT id FROM "Account" WHERE id=${accountId}::uuid FOR UPDATE`; }
@@ -55,8 +74,8 @@ export class CompanionService {
     const zone = pref?.timezone ?? 'UTC';
     await tx.lifeEvent.upsert({ where: { eventKey }, create: { accountId, petId, eventKey, kind, text, timezone: zone, localDate: localTime(now, zone).localDate, createdAt: new Date(now) }, update: {} });
   }
-  async settle(tx: Transaction, row: PetState): Promise<PetState> {
-    const now = (await databaseNow(tx)).getTime();
+  async settle(tx: Transaction, row: PetState, at?: number): Promise<PetState> {
+    const now = at ?? (await databaseNow(tx)).getTime();
     let state = row.state as unknown as CatState;
     const execution = row.executionId ? await tx.actionExecution.findUnique({ where: { id: row.executionId } }) : null;
     if (execution?.status === 'active' && execution.endsAt.getTime() <= now && await petIsAlive(tx, row.petId, execution.endsAt)) {
@@ -166,10 +185,11 @@ export class CompanionService {
     const capabilities = await tx.petCapability.findMany({ where: { petId, appearanceVersionId: row.appearanceVersionId, enabled: true, content: { status: 'ready' } }, include: { content: true }, orderBy: { content: { createdAt: 'desc' } }, take: 100 });
     if (!travel) for (const { content } of capabilities) {
       if (Object.keys(candidates).length >= (candidates.c_utterance_question ? 23 : 20) + (candidates.c_event ? 1 : 0)) break;
-      if (Object.hasOwn(ACTIVITIES, content.semanticKey) && activityUnavailable(state, content.semanticKey as keyof typeof ACTIVITIES)) continue;
-      if (content.semanticKey === 'eat' && living && living.fullnessUnits > 7500) continue;
-      if (state.intent?.stage === 'active' && state.intent.contentVersionId === content.id) continue;
-      candidates[`c_action_${Object.keys(candidates).length}`] = { kind: 'action', semanticKey: content.semanticKey, contentVersionId: content.id, description: `${content.label}. Only change main action; preserve mood.` };
+      const continuing = !!source.turnId && isRunning(state.intent, content.semanticKey, content.id);
+      if (!source.turnId && state.intent?.stage === 'active' && state.intent.contentVersionId === content.id) continue;
+      if (!continuing && !canStartAction(state, content.semanticKey, living?.fullnessUnits)) continue;
+      candidates[`c_action_${Object.keys(candidates).length}`] = { kind: 'action', semanticKey: content.semanticKey, contentVersionId: content.id,
+        description: continuing ? `Continue ${content.label} if it is still in progress.` : `${content.label}. Only change main action; preserve mood.` };
     }
     const topics = eventMemoryTerms(environment.weatherCode, [...ongoingEvents.map(e => e.subject), ...conversation.turns.slice(-2).map(t => t.userText), source.intent]);
     const [recentEntries, relevantEvents] = await Promise.all([
@@ -196,15 +216,30 @@ export class CompanionService {
     const answer = await this.jev.select(context, candidates, async request => { await this.game.db.behaviorRun.update({ where: { id: run.id }, data: { request: json(request) } }); });
     return this.game.db.$transaction(async tx => {
       await this.lock(tx, accountId);
-      let current = await tx.petState.findUniqueOrThrow({ where: { petId } });
-      const now = (await databaseNow(tx)).getTime(), memory = await tx.accountMemoryState.findUniqueOrThrow({ where: { accountId } });
-      const pet = await this.owned(tx, accountId, petId), pref = await tx.environmentPreference.findUnique({ where: { accountId } });
-      const turn = source.turnId ? await tx.chatTurn.findUnique({ where: { id: source.turnId }, include: { room: true } }) : null;
+      const at = await databaseNow(tx), now = at.getTime();
+      let candidate = answer.choice ? candidates[answer.choice] : undefined;
       let sessionValid = true;
       if (identity) { try { await this.game.validateSession(tx, identity); } catch { sessionValid = false; } }
+      const canAct = sessionValid && await petCanAct(tx, petId, at);
+      const settlingAction = canAct && candidate?.kind === 'action';
+      // A due life event can change mood and memory. Read their revisions after settlement.
+      const body = settlingAction ? await loadSettledLifetime(tx, petId, at) : null;
+      let current = await tx.petState.findUniqueOrThrow({ where: { petId } });
+      if (settlingAction) current = await this.settle(tx, current, now);
+      const memory = await tx.accountMemoryState.findUniqueOrThrow({ where: { accountId } });
+      const pet = await this.owned(tx, accountId, petId), pref = await tx.environmentPreference.findUnique({ where: { accountId } });
+      const turn = source.turnId ? await tx.chatTurn.findUnique({ where: { id: source.turnId }, include: { room: true } }) : null;
       const leaseValid = current.decisionOwner === run.id && current.fencingToken === row.fencingToken && !!current.decisionUntil && current.decisionUntil.getTime() > now;
-      const versionsValid = sessionValid && await petCanAct(tx, petId, new Date(now)) && (source.scheduleToken === undefined || current.enabled && current.scheduleToken === source.scheduleToken) && current.revision === row.revision && current.appearanceVersionId === row.appearanceVersionId && current.capabilityVersion === row.capabilityVersion && (pet.profile?.revision ?? 0) === context.profileRevision && pet.player.revision === context.playerRevision && memory.memoryRevision === context.memoryRevision && memory.memoryEpoch === context.memoryEpoch && (pref?.revision ?? 0) === environment.revision && (!source.turnId || turn?.status === 'running' && !turn.hidden && turn.epoch === turn.room.epoch);
-      const candidate = answer.choice ? candidates[answer.choice] : undefined;
+      const contextValid = canAct && (source.scheduleToken === undefined || current.enabled && current.scheduleToken === source.scheduleToken)
+        && current.appearanceVersionId === row.appearanceVersionId && current.capabilityVersion === row.capabilityVersion
+        && (pet.profile?.revision ?? 0) === context.profileRevision && pet.player.revision === context.playerRevision
+        && memory.memoryRevision === context.memoryRevision && memory.memoryEpoch === context.memoryEpoch && (pref?.revision ?? 0) === environment.revision
+        && (!source.turnId || turn?.status === 'running' && !turn.hidden && turn.epoch === turn.room.epoch);
+      const versionsValid = contextValid && (current.revision === row.revision
+        || (!!source.turnId && candidate?.kind === 'action' && onlyFinishedPreviousAction(row, current)));
+      if (source.turnId && leaseValid && versionsValid && candidate?.kind === 'action' && isRunning((current.state as unknown as CatState).intent, candidate.semanticKey, candidate.contentVersionId)) {
+        candidate = candidates.c_hold;
+      }
       let status: DecisionResult['status'] = !leaseValid || !versionsValid ? 'stale_rejected' : !candidate ? answer.error === 'UPSTREAM_UNKNOWN' ? 'unknown' : 'failed' : candidate.kind === 'hold' ? 'held' : 'applied';
       if (status === 'applied' && candidate?.kind === 'event') {
         await tx.petStoryDraftJob.create({ data: { runId: run.id, petId } });
@@ -215,19 +250,18 @@ export class CompanionService {
         else await tx.petUtteranceJob.create({ data: { runId: run.id, mode: candidate.mode, context: json(context), createdAt: new Date(now) } });
       } else if (status === 'applied' && candidate?.kind === 'action') {
         const content = await tx.contentVersion.findFirst({ where: { id: candidate.contentVersionId, status: 'ready', appearanceVersionId: current.appearanceVersionId, capabilities: { some: { petId, enabled: true } } } });
-        if (!content || await tx.trip.findFirst({ where: { petId, returnAt: { gt: new Date(now) } } })) status = 'stale_rejected';
+        const old = current.executionId ? await tx.actionExecution.findUniqueOrThrow({ where: { id: current.executionId } }) : null;
+        let state = current.state as unknown as CatState;
+        if (old?.status === 'active') state = finishAction(state, now, true);
+        applyLifetimeVitals(state, body);
+        if (!content || !canStartAction(state, candidate.semanticKey, body?.fullnessUnits)
+          || await tx.trip.findFirst({ where: { petId, returnAt: { gt: new Date(now) } } })) status = 'stale_rejected';
         else {
-          let state = current.state as unknown as CatState;
-          if (current.executionId) {
-            const old = await tx.actionExecution.findUniqueOrThrow({ where: { id: current.executionId } });
-            if (old.status === 'active') {
-              state = finishAction(state, now, true);
-              await tx.actionEffectLedger.create({ data: { executionId: old.id, phase: 'interrupted', effect: { at: new Date(now).toISOString() } } });
-              await tx.actionExecution.update({ where: { id: old.id }, data: { status: 'interrupted', completedAt: new Date(now) } });
-            }
+          if (old?.status === 'active') {
+            await tx.actionEffectLedger.create({ data: { executionId: old.id, phase: 'interrupted', effect: { at: new Date(now).toISOString() } } });
+            await tx.actionExecution.update({ where: { id: old.id }, data: { status: 'interrupted', completedAt: new Date(now) } });
           }
           const id = randomUUID(), manifest = content.manifest as unknown as ContentManifest;
-          const body = await projectLifetime(tx, petId, state, new Date(now));
           if (body && candidate.semanticKey === 'eat') await consumeLifetimeMeal(tx, petId, body, new Date(now));
           state = beginAction(state, manifest, id, now);
           const execution = await tx.actionExecution.create({ data: { id, petId, contentVersionId: content.id, runId: run.id, startedAt: new Date(now), endsAt: new Date(now + manifest.durationMs), stateVersion: current.revision + 1, effects: { create: { phase: 'active', effect: { food: candidate.semanticKey === 'eat' ? -1 : 0, water: candidate.semanticKey === 'drink' ? -1 : 0 } } } } });

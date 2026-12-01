@@ -117,14 +117,22 @@ export async function settleLifetime(tx: Transaction, row: PetLifetime, at: Date
   return saved;
 }
 
-/** Bring the legacy body/food presentation in line with the authoritative living body. */
-export async function projectLifetime(tx: Transaction, petId: string, state: CatState, at: Date) {
+export async function loadSettledLifetime(tx: Transaction, petId: string, at: Date) {
   const row = await tx.petLifetime.findUnique({ where: { petId } });
-  if (!row) return null;
-  const life = await settleLifetime(tx, row, at);
+  return row ? settleLifetime(tx, row, at) : null;
+}
+
+/** Bring the legacy body/food presentation in line with the authoritative living body. */
+export function applyLifetimeVitals(state: CatState, life: PetLifetime | null) {
+  if (!life) return;
   // The v3 room protocol displays up to three visible bowl portions; the pantry can hold more.
   state.facilities.food.portions = Math.min(3, life.portions);
   state.needs.hunger = 1 - life.fullnessUnits / 10000;
+}
+
+export async function projectLifetime(tx: Transaction, petId: string, state: CatState, at: Date) {
+  const life = await loadSettledLifetime(tx, petId, at);
+  applyLifetimeVitals(state, life);
   return life;
 }
 

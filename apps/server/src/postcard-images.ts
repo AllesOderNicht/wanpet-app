@@ -1,7 +1,23 @@
 import { imageAppearance } from './pet-art-assets';
 import { randomInt } from 'node:crypto';
+import type { Prisma } from '@prisma/client';
 import type { Transaction } from './database';
 export const POSTCARD_STYLE = 'watercolor-calico-v1';
+
+/** Caller holds the account lock. Cancelling delivery does not confirm or refund a provider charge. */
+export async function cancelInterruptedPostcards(tx: Transaction, where: Prisma.ImageJobWhereInput) {
+  const jobs = await tx.imageJob.updateManyAndReturn({
+    where: { ...where, origin: 'postcard' },
+    data: { status: 'cancelled', error: 'TRIP_INTERRUPTED', imageId: null, resultUrl: null },
+    select: { id: true, attempt: true },
+  });
+  if (!jobs.length) return;
+  await tx.imageCharge.updateMany({
+    where: { status: 'reserved', OR: jobs.map(({ id, attempt }) => ({ jobId: id, attempt })) },
+    data: { status: 'uncertain' },
+  });
+}
+
 export async function planPostcard(tx: Transaction, input: { tripId: string; accountId: string; petId: string; speciesId: string; destination: string; theme: string }, roll = randomInt(100), generationEnabled = true) {
   const appearance = await imageAppearance(tx, input.petId, input.speciesId);
   const fresh = roll < 10 && generationEnabled;

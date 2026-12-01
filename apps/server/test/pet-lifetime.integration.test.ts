@@ -109,6 +109,57 @@ test('archived siblings and ambiguous legacy households cannot act or spend; a s
   } finally { await db.$disconnect(); }
 });
 
+test('claiming an interrupted trip before lifetime settlement preserves its uncertain postcard charge', async t => {
+  const db = new Database({ datasources: { db: { url } } }), game = new GameService(db);
+  const images = new ImageService(game, loadConfig({ NODE_ENV: 'test', CLIENT_ORIGIN: 'http://localhost', PORT: '0', DATABASE_URL: url }));
+  t.after(() => db.$disconnect());
+  const start = new Date('2026-03-10T11:00:00Z');
+  let now = start;
+  t.mock.method(require('../src/database'), 'databaseNow', async () => now);
+  const auth = await game.register(randomUUID() + '@test.invalid', '途中告别', 'local trip test password');
+  const owner = await game.authenticate('Bearer ' + auth.accessToken);
+  const { snapshot } = await game.initialize(owner, randomUUID()), petId = snapshot.pet.id;
+  // The first hourly hunger settlement will fall 30 seconds into the 60-second trip.
+  const diesAt = new Date(+start + 30000), day = start.toISOString().slice(0, 10), amountFen = 12;
+  await db.$transaction(async tx => {
+    await createLifetime(tx, petId, new Date(+diesAt - HOUR), 'UTC', 'legacy');
+    await tx.petLifetime.update({ where: { petId }, data: { fullnessUnits: 1, portions: 0 } });
+  });
+  const departure = await game.startTrip(owner, randomUUID(), { expectedRevision: snapshot.revision, loadoutItemIds: ['test_food'] });
+  const tripId = departure.body.trip.id;
+  const { job, budget } = await db.$transaction(async tx => {
+    const job = await tx.imageJob.update({ where: { tripId }, data: { status: 'submitted', submittedAt: start } });
+    const budget = await tx.imageBudget.upsert({ where: { day }, create: { day, usedFen: amountFen }, update: { usedFen: { increment: amountFen } } });
+    await tx.imageCharge.create({ data: { jobId: job.id, attempt: job.attempt, day, amountFen, status: 'reserved' } });
+    return { job, budget };
+  });
+  now = new Date(departure.body.trip.returnAt);
+  assert.ok(now > diesAt);
+  assert.equal((await db.petLifetime.findUniqueOrThrow({ where: { petId } })).diedAt, null);
+
+  const result = await game.claimTrip(owner, 'claim-first', tripId);
+  const charge = () => db.imageCharge.findUniqueOrThrow({ where: { jobId_attempt: { jobId: job.id, attempt: job.attempt } } });
+  assert.deepEqual(result.body.rewards, []);
+  assert.equal((await charge()).status, 'uncertain');
+  await db.$transaction(async tx => {
+    await game.lock(tx, owner.accountId);
+    const life = await tx.petLifetime.findUniqueOrThrow({ where: { petId } });
+    assert.equal((await settleLifetime(tx, life, now)).diedAt?.getTime(), +diesAt);
+  });
+  assert.deepEqual((await game.claimTrip(owner, 'claim-again', tripId)).body, result.body);
+  const ledger = await db.tripLedger.findMany({ where: { tripId, kind: 'CLAIM' } });
+  assert.deepEqual(ledger.map(row => row.items), [[]]);
+  assert.equal(await db.collectionEntry.count({ where: { playerId: snapshot.player.id } }), 0);
+  assert.equal((await charge()).status, 'uncertain');
+  assert.equal((await db.imageBudget.findUniqueOrThrow({ where: { day } })).usedFen, budget.usedFen);
+  const cancelled = await db.imageJob.findUniqueOrThrow({ where: { tripId } });
+  assert.equal(cancelled.status, 'cancelled');
+  assert.equal(cancelled.error, 'TRIP_INTERRUPTED');
+  assert.equal(cancelled.imageId, null);
+  assert.deepEqual((await images.postcards(owner)).items, []);
+  await assert.rejects(images.postcards(owner, job.id), /Postcard was not found/);
+});
+
 test('backfill settles pre-month evidence, cuts off same-instant events and travel; pre-death travel stays earnable', async () => {
   const db = new Database({datasources:{db:{url}}}), game = new GameService(db);
   const companion = new CompanionService(game,new EnvironmentService(game),new JevDecisions());
@@ -146,6 +197,8 @@ test('backfill settles pre-month evidence, cuts off same-instant events and trav
     assert.ok(JSON.stringify(monthly.profile).includes(evidence.id));
     const claim = await game.claimTrip(owner,'lost',tripId);
     assert.deepEqual(claim.body.rewards,[]);
+    assert.deepEqual((await game.claimTrip(owner,'lost-replay',tripId)).body,claim.body);
+    assert.equal(await db.tripLedger.count({where:{tripId,kind:'CLAIM'}}),1);
     assert.equal((await db.imageJob.findUniqueOrThrow({where:{tripId}})).status,'cancelled');
     assert.equal((await db.imageCharge.findFirstOrThrow({where:{jobId:postcard.id}})).status,'uncertain');
     assert.equal((await db.actionExecution.findUniqueOrThrow({where:{id:execution.id}})).status,'interrupted');

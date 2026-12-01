@@ -6,7 +6,7 @@ import { Database, databaseNow, MIGRATIONS, Transaction } from './database';
 import { ApiError } from './errors';
 import { digest, Passwords, token } from './security';
 import { rollTripRewards, storedRewards, TEST_TRIP, tripView } from './travel';
-import { planPostcard } from './postcard-images';
+import { cancelInterruptedPostcards, planPostcard } from './postcard-images';
 import { assertPetAlive, createLifetime, petIsAlive } from './pet-lifetime';
 import { initialCat } from './cat-life';
 import { stopRoomAction } from './life-executor';
@@ -204,7 +204,7 @@ export class GameService {
         if (!ownerPetId) throw new ApiError(409, 'TRIP_PET_UNKNOWN', 'This historical trip has no unambiguous pet');
       }
       const finishedAlive = await petIsAlive(tx, ownerPetId, trip.returnAt);
-      if (!finishedAlive) await tx.imageJob.updateMany({ where: { tripId: id }, data: { status: 'cancelled', error: 'TRIP_INTERRUPTED', imageId: null, resultUrl: null } });
+      if (!finishedAlive) await cancelInterruptedPostcards(tx, { tripId: id });
       const stored = finishedAlive ? storedRewards(trip.rewards) : [];
       const rewards = stored.map(({ itemId, quantity }) => ({ itemId, quantity }));
       for (const reward of stored) {

@@ -19,6 +19,7 @@ import { CompanionService } from '../src/companion-service';
 import { EnvironmentService } from '../src/environment';
 import { JevDecisions } from '../src/jev';
 import { PetBirthService, queueMonthlyArt } from '../src/pet-birth';
+import { createLifetime } from '../src/pet-lifetime';
 import { fixtureArt } from './pet-art-fixture';
 
 const url = process.env.TEST_DATABASE_URL;
@@ -209,6 +210,61 @@ test('private images, budget ledger, durable generation and postcards', async t 
       assert.equal((await http(`media/${published.id}/content`, undefined, other.accessToken)).status, 200);
       const before = calls; await images.tick(); assert.equal(calls, before);
     });
+    for (const outcome of ['charged', 'released'] as const) {
+      await t.test(`a late postcard receipt settles the interrupted trip's original attempt as ${outcome}`, async () => {
+        const auth = await game.register(randomUUID() + '@example.test', '旅伴', 'local postcard test password');
+        const owner = await game.authenticate('Bearer ' + auth.accessToken);
+        const { snapshot } = await game.initialize(owner, 'init'), petId = snapshot.pet.id;
+        const returnAt = new Date(Date.now() - 1000), startedAt = new Date(+returnAt - 60000);
+        const before = (await images.budget()).usedFen, callsBefore = calls, downloadsBefore = downloads;
+        const original = generate;
+        let entered = false, release!: () => void;
+        const gate = new Promise<void>(resolve => { release = resolve; });
+        generate = async () => {
+          entered = true;
+          await gate;
+          if (outcome === 'released') throw new ImageProviderError('IMAGE_PROVIDER_FAILED', true);
+          return { url: 'https://test.volces.com/late-postcard.jpg' };
+        };
+        try {
+          const job = await db.$transaction(async tx => {
+            const trip = await tx.trip.create({ data: { playerId: snapshot.player.id, petId, configVersion: 'test',
+              destinationId: 'test_forest', loadout: [], rewards: [], startedAt, returnAt } });
+            return planPostcard(tx, { tripId: trip.id, accountId: owner.accountId, petId, speciesId: 'test_species',
+              destination: 'test_forest', theme: 'test_postcard_forest' }, 0);
+          });
+          await wait(async () => entered);
+          const charge = () => db.imageCharge.findUniqueOrThrow({ where: { jobId_attempt: { jobId: job.id, attempt: job.attempt } } });
+          const reserved = await charge();
+          assert.equal(reserved.status, 'reserved');
+          assert.equal(reserved.amountFen, config.images!.unitPriceFen);
+          // Backfill the pet's offline clock while the provider holds its receipt.
+          await db.$transaction(async tx => {
+            await createLifetime(tx, petId, new Date(+returnAt - 3600000), 'UTC', 'legacy');
+            await tx.petLifetime.update({ where: { petId }, data: { fullnessUnits: 1, portions: 0 } });
+          });
+          const claim = await game.claimTrip(owner, randomUUID(), job.tripId!);
+          assert.deepEqual(claim.body.rewards, []);
+          assert.deepEqual(await charge(), { ...reserved, status: 'uncertain' });
+          assert.equal((await images.budget()).usedFen, before + reserved.amountFen);
+
+          release();
+          await wait(async () => (await charge()).status === outcome);
+          assert.deepEqual(await game.claimTrip(owner, randomUUID(), job.tripId!), claim);
+          await images.tick();
+          assert.deepEqual(await charge(), { ...reserved, status: outcome });
+          assert.equal((await images.budget()).usedFen, before + (outcome === 'charged' ? reserved.amountFen : 0));
+          const current = await db.imageJob.findUniqueOrThrow({ where: { id: job.id } });
+          assert.equal(current.status, 'cancelled');
+          assert.equal(current.error, 'TRIP_INTERRUPTED');
+          assert.equal(current.resultUrl, null);
+          assert.equal(current.imageId, null);
+          assert.equal(await db.mediaAsset.count({ where: { id: job.id } }), 0);
+          assert.equal(calls, callsBefore + 1);
+          assert.equal(downloads, downloadsBefore);
+        } finally { release(); generate = original; }
+      });
+    }
     await t.test('trip departure and claim retries never redraw or block economic rewards', async () => {
       const snapshot = await game.snapshot(identity), key = randomUUID();
       const started = await game.startTrip(identity, key, { loadoutItemIds: ['test_food'], expectedRevision: snapshot.revision });

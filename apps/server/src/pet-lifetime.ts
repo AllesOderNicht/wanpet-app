@@ -5,6 +5,7 @@ import { databaseNow, type Transaction } from './database';
 import { ApiError } from './errors';
 import { advanceBody, birthPillars, HOUR, lifeStage, monthBoundary } from './lifetime-rules';
 import { stopRoomAction } from './life-executor';
+import { cancelInterruptedPostcards } from './postcard-images';
 import type { CatState } from './cat-life';
 import type { GameService, Identity } from './service';
 import { queueMonthlyArt } from './pet-birth';
@@ -107,10 +108,9 @@ export async function settleLifetime(tx: Transaction, row: PetLifetime, at: Date
     await stopRoomAction(tx, petId, +atDeath, 'PET_LIFE_ENDED');
     await tx.chatTurn.updateMany({ where: { petId, status: { in: ['queued','running'] } }, data: { status: 'cancelled', error: 'PET_LIFE_ENDED' } });
     await tx.petUtteranceJob.updateMany({ where: { run: { petId }, status: { in: ['queued','generating'] } }, data: { status: 'cancelled', error: 'PET_LIFE_ENDED', context: Prisma.DbNull, finishedAt: atDeath } });
-    await tx.imageCharge.updateMany({ where: { status: 'reserved', job: { petId, status: 'submitted', OR: [{ turnId: { not: null } }, { trip: { returnAt: { gte: atDeath } } }] } }, data: { status: 'uncertain' } });
     // A pre-rendered card is awarded only when the pet completed this trip before death.
-    await tx.imageJob.updateMany({ where: { petId, origin: 'postcard', trip: { returnAt: { gte: atDeath } } },
-      data: { status: 'cancelled', error: 'TRIP_INTERRUPTED', imageId: null, resultUrl: null } });
+    await cancelInterruptedPostcards(tx, { petId, trip: { returnAt: { gte: atDeath } } });
+    await tx.imageCharge.updateMany({ where: { status: 'reserved', job: { petId, status: 'submitted', turnId: { not: null } } }, data: { status: 'uncertain' } });
     await tx.imageJob.updateMany({ where: { petId, turnId: { not: null }, status: { in: ['proposed','queued','submitted','saving'] } },
       data: { status: 'cancelled', error: 'PET_LIFE_ENDED', resultUrl: null } });
   }
